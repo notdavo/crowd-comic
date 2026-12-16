@@ -8,9 +8,9 @@ export default defineConfig({
   use: { baseURL: 'http://localhost:4173', trace: 'on-first-retry' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    // Build against a fake API origin; the tests mock it with page.route.
+    // Same-origin API calls; the tests mock /health and /api/* with page.route.
     command: 'npm run build && npm run preview -- --port 4173 --strictPort',
-    env: { VITE_API_URL: 'http://api.test' },
+    env: { VITE_API_URL: '' },
     url: 'http://localhost:4173',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

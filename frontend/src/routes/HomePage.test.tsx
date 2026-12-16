@@ -14,7 +14,7 @@ function renderPage() {
 
 function mockFetch(routes: Record<string, { status: number; body: unknown }>) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-    const path = new URL(String(input)).pathname
+    const path = new URL(String(input), 'http://localhost').pathname
     const hit = routes[path]
     if (!hit) throw new TypeError('Failed to fetch')
     return new Response(JSON.stringify(hit.body), { status: hit.status })

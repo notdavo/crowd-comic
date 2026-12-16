@@ -70,12 +70,18 @@ See the README quick start. Windows notes:
 
 Live: frontend https://crowd-comic.vercel.app · API https://crowdcomic-api.onrender.com (`/health`).
 
-- **Vercel** (frontend): project root `frontend/`, framework Vite; `frontend/vercel.json` rewrites
-  every path to `index.html` (SPA). Env: `VITE_API_URL` (Render URL), `VITE_SUPABASE_URL`,
-  `VITE_SUPABASE_PUBLISHABLE_KEY` (prod project).
+- **Vercel** (frontend): project root `frontend/`, framework Vite. `frontend/vercel.json` forwards
+  `/api/*` and `/health` to the Render API and rewrites every other path to `index.html` (SPA).
+  The browser only talks to its own origin: no CORS, and ad blockers that drop cross-site requests
+  (`ERR_BLOCKED_BY_CLIENT`) can't break the app. Env: `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY` (prod project). Don't set `VITE_API_URL` there.
+  Locally, `npm run dev` proxies the same paths to `http://localhost:8000` (`API_PROXY_TARGET`).
 - **Render** (backend): Blueprint `render.yaml` at the repo root (root `backend/`, health check
   `/health`, deploys after CI passes). Secrets are entered in the Render dashboard.
 - Migrations reach prod only via the explicit relink flow above, before the backend that needs them.
 - Render needs the **Session pooler** URL (IPv4): user `postgres.<ref>`, host `aws-0-us-west-2.pooler.supabase.com` for prod.
   The Direct connection host (`db.<ref>.supabase.co`) is IPv6-only on the free plan and won't work from Render.
-- `CORS_ORIGINS` on Render must match the Vercel production URL exactly (no trailing slash).
+- `CORS_ORIGINS` on Render only matters for direct cross-origin calls (the Vercel proxy doesn't need it);
+  keep it set to the Vercel production URL, no trailing slash.
+- Behind the Vercel proxy the client IP reaches Render in `X-Forwarded-For`. Per-IP rate limits
+  (slice V2+) must read it from there, not from the socket address.
