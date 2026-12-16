@@ -51,9 +51,16 @@ function rest(route: Route, row: unknown) {
   return route.fulfill({ json: wantsObject ? row : row ? [row] : [] })
 }
 
-async function mockBackend(page: Page, opts: { comic?: unknown; page?: unknown; pages?: (typeof PAGE)[] } = {}) {
+async function mockBackend(
+  page: Page,
+  opts: { comic?: unknown; page?: unknown; pages?: (typeof PAGE)[]; round?: unknown; serverNow?: () => number } = {},
+) {
   const selects: string[] = []
-  await page.route(/\/(health|api\/)/, (r) => r.abort())
+  await page.route(/\/(health|api\/)/, (r) => {
+    const { pathname } = new URL(r.request().url())
+    if (pathname === '/api/time' && opts.serverNow) return r.fulfill({ json: { now: new Date(opts.serverNow()).toISOString() } })
+    return r.abort()
+  })
   await page.route(`${SUPABASE}/rest/v1/**`, (route) => {
     const url = new URL(route.request().url())
     selects.push(url.searchParams.get('select') ?? '')
@@ -70,6 +77,7 @@ async function mockBackend(page: Page, opts: { comic?: unknown; page?: unknown; 
       const n = url.searchParams.get('page_number') // eq.<n> on deep links, absent for "latest"
       return rest(route, n ? (pages.find((p) => `eq.${p.page_number}` === n) ?? null) : pages.at(-1))
     }
+    if (url.pathname.endsWith('/public_rounds') && 'round' in opts) return rest(route, opts.round)
     return route.fulfill({ status: 404, json: {} })
   })
   await page.route(`${SUPABASE}/storage/v1/object/public/comic-assets/**`, (route) =>
@@ -181,4 +189,33 @@ test('unknown pages and comics get a friendly not-found', async ({ page }) => {
   await expect(page.getByText('Comic not found.')).toBeVisible()
   await page.goto('/c/signal-lost/p/abc')
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+})
+
+test('a visitor sees a live countdown to the round close, corrected by the server clock', async ({ page }) => {
+  const browserNow = Date.parse('2026-12-16T17:00:00Z')
+  const skew = 10 * 60_000 // the visitor's clock is 10 minutes behind the server
+  const closesAt = browserNow + 60 * 60_000 // 1 h on the visitor's clock = 50 min for real
+  await page.clock.install({ time: browserNow })
+  const selects = await mockBackend(page, {
+    serverNow: () => browserNow + skew,
+    round: {
+      id: 'r1',
+      target_page_number: 2,
+      opens_at: '2026-12-16T00:00:00Z',
+      closes_at: new Date(closesAt).toISOString(),
+      status: 'open',
+      phase: 'open',
+    },
+  })
+  await page.goto('/')
+
+  const status = page.getByTestId('round-status')
+  await expect(status).toContainText('Ideas for page 2 close in')
+  await expect(page.getByRole('timer')).toHaveText(/^(49|50):\d\d$/)
+  expect(selects).toContain('id,target_page_number,opens_at,closes_at,status,phase')
+
+  // Past the corrected close: the round reads as closed without waiting for the database.
+  await page.clock.fastForward('51:00')
+  await expect(status).toHaveAttribute('data-phase', 'processing')
+  await expect(status.getByRole('status')).toHaveText('Round closed. Page 2 is being made.')
 })

@@ -373,11 +373,13 @@ create table admin_audit_log (
 | comics | select where status in (active, completed); columns id, slug, title, premise, status, max_pages, created_at | same | all |
 | characters | none (prompt material) | none | all |
 | pages / panels | select published pages of visible comics; pages without `summary` | same | all |
-| rounds | select id, comic_id, target_page_number, opens_at, closes_at, status (via a view) | same | all |
+| rounds | select id, comic_id, target_page_number, opens_at, closes_at, status of visible comics, read through the `public_rounds` view (`security_invoker`; adds `phase`: open / processing / completed) | same | all |
 | submissions | none | select **own** rows only | all |
 | clusters | select for published rounds (to show "what the crowd chose") | same | all |
 | profiles | none | select/update own `display_name` | all |
 | ai_usage, app_settings, audit | none | none | all |
+
+**Countdown (V3, #71).** The reader takes the comic's newest round from `public_rounds`. `closes_at` comes from the DB; the browser corrects its own clock with `GET /api/time` (offset = server time minus the midpoint of the request; a slow, cold-start sample is retaken once; if the API is down the local clock is used). When the countdown hits zero the UI shows "being made" right away and re-reads the round until the tick moves it on.
 
 Inserts into `submissions` are **not** granted to clients. Every write goes through FastAPI.
 
@@ -500,7 +502,7 @@ Detailed issues are listed in `docs/BACKLOG.md`.
 | D9 | Can users edit or withdraw their idea? | No / edit until close | No for MVP (simpler, fairer) |
 | D10 | Budget-exhausted behaviour | Wait / SVG fallback renderer / text-only page | Wait (MVP); SVG fallback later |
 | D11 | Panels per page and layout | 1 / 3 / 4 panels | 3 panels, vertical on mobile, horizontal on desktop |
-| D12 | Round close time | Rolling 24 h from publish / fixed daily UTC time | Fixed daily time (e.g. 18:00 UTC), predictable for users |
+| D12 | Round close time | Rolling 24 h from publish / fixed daily UTC time | **Decided (2026-12-16): fixed daily 18:00 UTC**, and a round stays open at least 12 h (one opened after 06:00 UTC runs to 18:00 the next day). `crowdcomic.rounds.next_close_at`. |
 | D13 | Who writes page 1 and the premise? | Admin / AI from a prompt | Admin writes the premise; the AI drafts the bible and page 1; admin approves |
 | D14 | What happens after page 10? | Archive and start a new comic / pause | Archive; the admin starts a new comic |
 | D15 | Repo visibility | Public / private | Public (portfolio; free Actions minutes) |

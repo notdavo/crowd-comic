@@ -13,11 +13,13 @@ status is never changed, so re-seeding can't reactivate or pause a running comic
 import argparse
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID
 
 import psycopg
 from psycopg.types.json import Jsonb
 
+from crowdcomic.rounds import next_close_at
 from crowdcomic.seed.content import ComicSeed, first_comic
 from crowdcomic.settings import get_settings
 from crowdcomic.storage import ObjectStore, SupabaseStorage
@@ -28,6 +30,7 @@ class SeedResult:
     comic_id: UUID
     page_id: UUID
     panel_ids: tuple[UUID, ...]
+    round_id: UUID | None
 
 
 def upload_images(store: ObjectStore, seed: ComicSeed) -> None:
@@ -104,7 +107,36 @@ def upsert(conn: psycopg.Connection, seed: ComicSeed) -> SeedResult:
                 ).fetchone()
             )
         )
-    return SeedResult(comic_id, page_id, tuple(panel_ids))
+    round_id = open_next_round(conn, comic_id, datetime.now(UTC))
+    return SeedResult(comic_id, page_id, tuple(panel_ids), round_id)
+
+
+def open_next_round(conn: psycopg.Connection, comic_id: UUID, now: datetime) -> UUID | None:
+    """Open the round for the page after the latest published one, closing per D12.
+
+    Idempotent: returns the comic's open round if it has one. Opens nothing (returns None) when
+    the comic isn't active or its last page is already out. The tick (V9) takes this over.
+    """
+    row = conn.execute(
+        "select id from public.rounds where comic_id = %s and status = 'open'", (comic_id,)
+    ).fetchone()
+    if row:
+        return _one(row)
+    row = conn.execute(
+        """
+        insert into public.rounds (comic_id, target_page_number, opens_at, closes_at)
+        select c.id, coalesce(max(p.page_number), 0) + 1, %(now)s, %(closes)s
+        from public.comics c
+        left join public.pages p on p.comic_id = c.id and p.is_published
+        where c.id = %(comic)s and c.status = 'active'
+        group by c.id, c.max_pages
+        having coalesce(max(p.page_number), 0) < c.max_pages
+        on conflict (comic_id, target_page_number) do nothing
+        returning id
+        """,
+        {"comic": comic_id, "now": now, "closes": next_close_at(now)},
+    ).fetchone()
+    return _one(row) if row else None
 
 
 def _one(row: tuple[UUID] | None) -> UUID:
@@ -131,5 +163,6 @@ def main(argv: list[str] | None = None) -> int:
     with psycopg.connect(s.database_url.get_secret_value()) as conn, conn.transaction():
         res = upsert(conn, seed)
     print(f"ok: comic {res.comic_id}, page {res.page_id}, {len(res.panel_ids)} panels")
+    print(f"round: {res.round_id or 'none (comic not active, or no pages left)'}")
     print(f"sheet: {store.public_url(seed.reference_sheet_path)}")
     return 0

@@ -1,14 +1,15 @@
 import asyncio
 import logging
+from datetime import UTC, datetime
 from importlib.metadata import version
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from crowdcomic.api.deps import get_pool, get_settings_reader
-from crowdcomic.api.schemas import Health, PublicConfig
+from crowdcomic.api.schemas import Health, PublicConfig, ServerTime
 from crowdcomic.db.app_settings import SettingsReader
 from crowdcomic.settings import Settings
 
@@ -57,3 +58,10 @@ async def public_config(
         log.error("app_settings missing keys", extra={"missing": missing})
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "settings incomplete")
     return PublicConfig.model_validate(values)
+
+
+@router.get("/api/time", tags=["public"])
+async def server_time(response: Response) -> ServerTime:
+    """Current UTC time for clock-skew correction. No DB: answers even while the DB is down."""
+    response.headers["Cache-Control"] = "no-store"
+    return ServerTime(now=datetime.now(UTC))
