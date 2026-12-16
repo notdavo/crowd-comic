@@ -57,6 +57,16 @@ Schema changes live only in `supabase/migrations/` and are applied with the Supa
 - Keys and connection strings are never committed. Frontend env: Supabase URL + publishable key.
   Backend env: pooler DB URL + secret key (Render env vars, local `.env`).
 
+### Seed data and generated types
+
+- `cd backend && uv run python -m crowdcomic.seed` uploads the first comic's images to Storage and
+  upserts the comic, its characters and published page 1. It is idempotent, and `--dry-run` touches nothing.
+  Needs `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `backend/.env`. The art is a
+  placeholder drawn in code (no AI spend) until the style guide (#10) and image spike (#11) land.
+  For prod, run it with the prod values set as environment variables (they override `.env`).
+- After a migration, `cd frontend && npm run gen:types` regenerates `src/lib/database.types.ts`
+  from the linked (dev) project. Commit the result.
+
 ## Backend and frontend
 
 See the README quick start. Windows notes:

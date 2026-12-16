@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     # Session-pooler connection string. Optional so the app (and /health) still starts without it.
     database_url: SecretStr | None = None
 
+    # Supabase project URL + secret (service-role) key: Storage uploads (seed, publishing).
+    supabase_url: str | None = None
+    supabase_secret_key: SecretStr | None = None
+
     # Origins allowed to call the API from a browser. Comma-separated in the environment.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 

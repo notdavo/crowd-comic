@@ -370,8 +370,9 @@ create table admin_audit_log (
 
 | Table | anon | authenticated | backend (`postgres` role over the pooler) |
 |---|---|---|---|
-| comics | select where status in (active, completed) | same | all |
-| pages / panels | select published only | same | all |
+| comics | select where status in (active, completed); columns id, slug, title, premise, status, max_pages, created_at | same | all |
+| characters | none (prompt material) | none | all |
+| pages / panels | select published pages of visible comics; pages without `summary` | same | all |
 | rounds | select id, comic_id, target_page_number, opens_at, closes_at, status (via a view) | same | all |
 | submissions | none | select **own** rows only | all |
 | clusters | select for published rounds (to show "what the crowd chose") | same | all |
@@ -379,6 +380,8 @@ create table admin_audit_log (
 | ai_usage, app_settings, audit | none | none | all |
 
 Inserts into `submissions` are **not** granted to clients. Every write goes through FastAPI.
+
+Public reads use **column-level grants** (V1, #69). Internal fields such as `story_bible`, `style_guide`, `budget_usd` and page `summary` are never readable by clients, so the frontend always names its columns (`select=*` is refused). `panels.bubbles` is `[{kind: speech|thought|caption, text, speaker?, anchor_x: 0..1}]` (`crowdcomic.comic.Bubble`). The frontend lays the bubbles out in the panel's empty top band and points each tail at `anchor_x`. Images live in the public `comic-assets` bucket under `comics/<slug>/pages/<NNN>/panel-<i>.png` and `comics/<slug>/reference-sheet.png`. Only the service role writes there.
 
 **Budget reservation (atomic):**
 

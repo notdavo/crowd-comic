@@ -10,9 +10,10 @@ export default defineConfig({
   webServer: {
     // Same-origin API calls; the tests mock /health and /api/* with page.route.
     command: 'npm run build && npm run preview -- --port 4173 --strictPort',
-    env: { VITE_API_URL: '' },
+    // Fake Supabase origin: e2e tests mock its REST + Storage calls with page.route.
+    env: { VITE_API_URL: '', VITE_SUPABASE_URL: 'http://supabase.test', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_e2e' },
     url: 'http://localhost:4173',
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false, // env differs from a dev server's
     timeout: 120_000,
   },
 })

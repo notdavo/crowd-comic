@@ -31,5 +31,6 @@ A comic where the community submits one idea per 24 h round. AI moderates and cl
 - Env is per app: `backend/.env` and `frontend/.env.local` (filled for dev; root `.env` is legacy and unused).
 - Windows: uvicorn needs `--loop asyncio:SelectorEventLoop` (psycopg async); Python pinned to 3.12.15 (3.12.16 blocked by Smart App Control).
 - Git workflow: trunk-based. `main` = prod; one short-lived branch + squash-merged PR per slice; no `develop` branch. `main` is **protected**: PR required, 4 CI checks must pass (strict), linear history, applies to admins too.
-- **Next:** **#69** (read a seeded comic page with speech bubbles). In parallel: #10 style guide → #11 gpt-image-2 settings spike.
+- **#69 V1 in progress** (branch `feat/69-read-comic-page`): migration `comics_pages_panels` (profiles+trigger, comics, characters, pages, panels, column-level grants, `comic-assets` bucket) is applied on **dev and prod** (2026-12-16). Seed `python -m crowdcomic.seed` (placeholder art drawn in code, $0) has run on both. For prod: `uv run --env-file .env.prod python -m crowdcomic.seed` (git-ignored `backend/.env.prod` holds the prod secrets). Reader at `/`: `frontend/src/comic/` (SVG bubbles, `useActiveComic`/`usePage`). Remaining: PR + merge, then a live demo on Vercel.
+- **Next:** finish #69. In parallel: #10 style guide → #11 gpt-image-2 settings spike.
 - Slice order: #68 → #69 → #70/#71 → #72 → #73 → #74 → #75 → #76 → #77 → #78 → #79 → #80–#82 → hardening/launch (#49–#54).
