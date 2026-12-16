@@ -1,12 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider, useParams } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Comic, Page } from './api'
+import type { Comic, Page, PageSummary } from './api'
 import { ComicReader } from './ComicReader'
+import { parsePageNumber } from './urls'
 
-vi.mock('./api', () => ({ fetchCurrentComic: vi.fn(), fetchPage: vi.fn() }))
+vi.mock('./api', () => ({
+  fetchCurrentComic: vi.fn(),
+  fetchComicBySlug: vi.fn(),
+  fetchPage: vi.fn(),
+  fetchPageIndex: vi.fn(),
+}))
 const api = vi.mocked(await import('./api'))
-
 const COMIC: Comic = {
   id: 'c1',
   slug: 'signal-lost',
@@ -40,19 +47,41 @@ const PAGE: Page = {
   })),
 }
 
-function renderReader() {
+const pageN = (n: number): Page => ({ ...PAGE, id: `p${n}`, page_number: n, caption: `Caption ${n}` })
+
+const INDEX: PageSummary[] = [1, 2, 3].map((n) => ({
+  page_number: n,
+  caption: `Caption ${n}`,
+  thumb: { image_url: `https://x.supabase.co/thumb-${n}.png`, width: 1024, height: 1024, alt_text: `Thumb ${n}` },
+}))
+
+function ReaderRoute() {
+  const { slug, n } = useParams()
+  return <ComicReader slug={slug} pageNumber={parsePageNumber(n) ?? undefined} />
+}
+
+function renderReader(path = '/') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <ReaderRoute /> },
+      { path: '/c/:slug', element: <ReaderRoute /> },
+      { path: '/c/:slug/p/:n', element: <ReaderRoute /> },
+    ],
+    { initialEntries: [path] },
+  )
+  render(
     <QueryClientProvider client={qc}>
-      <ComicReader />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
 }
 
 describe('ComicReader', () => {
   beforeEach(() => {
-    api.fetchCurrentComic.mockReset()
-    api.fetchPage.mockReset()
+    vi.resetAllMocks()
+    api.fetchPageIndex.mockResolvedValue([INDEX[0]])
   })
 
   it('shows the latest page: three panels with alt text and bubbles', async () => {
@@ -113,5 +142,100 @@ describe('ComicReader', () => {
     renderReader()
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByTestId('comic-page')).toBeInTheDocument()
+  })
+
+  describe('page history', () => {
+    beforeEach(() => {
+      api.fetchComicBySlug.mockResolvedValue(COMIC)
+      api.fetchPageIndex.mockResolvedValue(INDEX)
+      api.fetchPage.mockImplementation(async (_id, n) => pageN(n ?? 3))
+    })
+
+    it('opens a deep link with prev/next links and a thumbnail index', async () => {
+      renderReader('/c/signal-lost/p/2')
+      expect(await screen.findByTestId('page-label')).toHaveTextContent('Page 2 of 10 · Caption 2')
+      expect(api.fetchComicBySlug).toHaveBeenCalledWith('signal-lost')
+      expect(api.fetchPage).toHaveBeenCalledWith('c1', 2)
+
+      expect(await screen.findByRole('link', { name: 'Previous page (1)' })).toHaveAttribute('href', '/c/signal-lost/p/1')
+      expect(screen.getByRole('link', { name: 'Next page (3)' })).toHaveAttribute('href', '/c/signal-lost/p/3')
+
+      const index = screen.getByRole('navigation', { name: 'All pages' })
+      const thumbs = within(index).getAllByRole('link')
+      expect(thumbs.map((a) => a.getAttribute('href'))).toEqual(['/c/signal-lost/p/1', '/c/signal-lost/p/2', '/c/signal-lost/p/3'])
+      expect(within(index).getByRole('link', { current: 'page' })).toHaveTextContent('Page 2')
+      expect(document.title).toBe('Page 2 · Signal Lost · CrowdComic')
+    })
+
+    it('prefetches the neighbouring pages', async () => {
+      renderReader('/c/signal-lost/p/2')
+      await screen.findByRole('link', { name: 'Next page (3)' })
+      await vi.waitFor(() => {
+        expect(api.fetchPage).toHaveBeenCalledWith('c1', 1)
+        expect(api.fetchPage).toHaveBeenCalledWith('c1', 3)
+      })
+    })
+
+    it('has no previous link on the first page and no next link on the last', async () => {
+      const router = renderReader('/c/signal-lost/p/1')
+      await screen.findByRole('link', { name: 'Next page (2)' })
+      expect(screen.queryByRole('link', { name: /Previous page/ })).toBeNull()
+
+      await act(() => router.navigate('/c/signal-lost/p/3'))
+      await screen.findByRole('link', { name: 'Previous page (2)' })
+      expect(screen.queryByRole('link', { name: /Next page/ })).toBeNull()
+    })
+
+    it('moves between pages with the arrow keys', async () => {
+      const user = userEvent.setup()
+      const router = renderReader('/c/signal-lost/p/2')
+      await screen.findByRole('link', { name: 'Next page (3)' })
+
+      await user.keyboard('{ArrowRight}')
+      expect(router.state.location.pathname).toBe('/c/signal-lost/p/3')
+      expect(await screen.findByTestId('page-label')).toHaveTextContent('Page 3 of 10')
+
+      await screen.findByRole('link', { name: 'Previous page (2)' })
+      await user.keyboard('{ArrowLeft}')
+      expect(router.state.location.pathname).toBe('/c/signal-lost/p/2')
+
+      await user.keyboard('{Alt>}{ArrowLeft}{/Alt}') // browser back: not ours
+      expect(router.state.location.pathname).toBe('/c/signal-lost/p/2')
+    })
+
+    it('ignores arrow keys while the user is typing', async () => {
+      const user = userEvent.setup()
+      const router = renderReader('/c/signal-lost/p/2')
+      await screen.findByRole('link', { name: 'Next page (3)' })
+      const input = document.body.appendChild(document.createElement('input'))
+      await user.click(input)
+      await user.keyboard('{ArrowRight}')
+      expect(router.state.location.pathname).toBe('/c/signal-lost/p/2')
+      input.remove()
+    })
+
+    it('links a comic page to its permalink from the latest-page view', async () => {
+      renderReader('/c/signal-lost')
+      expect(await screen.findByTestId('page-label')).toHaveTextContent('Page 3 of 10')
+      expect(api.fetchPage).toHaveBeenCalledWith('c1', undefined)
+      expect(await screen.findByRole('link', { name: 'Previous page (2)' })).toBeInTheDocument()
+      const index = screen.getByRole('navigation', { name: 'All pages' })
+      expect(within(index).getByRole('link', { current: 'page' })).toHaveAttribute('href', '/c/signal-lost/p/3')
+    })
+
+    it('says so when a deep-linked page is not published', async () => {
+      api.fetchPage.mockResolvedValue(null)
+      renderReader('/c/signal-lost/p/7')
+      expect(await screen.findByText("Page 7 isn't published.")).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Go to the latest page' })).toHaveAttribute('href', '/c/signal-lost')
+    })
+
+    it('says so when the comic slug is unknown (or hidden by RLS)', async () => {
+      api.fetchComicBySlug.mockResolvedValue(null)
+      renderReader('/c/nope/p/1')
+      expect(await screen.findByText('Comic not found.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Read the current comic' })).toHaveAttribute('href', '/')
+      expect(api.fetchPage).not.toHaveBeenCalled()
+    })
   })
 })

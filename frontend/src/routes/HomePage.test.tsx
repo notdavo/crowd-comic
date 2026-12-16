@@ -1,24 +1,31 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { HomePage } from './HomePage'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { routes } from '../router'
 
 // The comic reader has its own tests; here it just needs to resolve.
-vi.mock('../comic/api', () => ({ fetchCurrentComic: async () => null, fetchPage: async () => null }))
+vi.mock('../comic/api', () => ({
+  fetchCurrentComic: async () => null,
+  fetchComicBySlug: async () => null,
+  fetchPage: async () => null,
+  fetchPageIndex: async () => [],
+}))
 
-function renderPage() {
+function renderPage(path = '/') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
   return render(
     <QueryClientProvider client={qc}>
-      <HomePage />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
 }
 
-function mockFetch(routes: Record<string, { status: number; body: unknown }>) {
+function mockFetch(table: Record<string, { status: number; body: unknown }>) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const path = new URL(String(input), 'http://localhost').pathname
-    const hit = routes[path]
+    const hit = table[path]
     if (!hit) throw new TypeError('Failed to fetch')
     return new Response(JSON.stringify(hit.body), { status: hit.status })
   })
@@ -49,5 +56,22 @@ describe('HomePage', () => {
     mockFetch({})
     renderPage()
     expect(await screen.findByText('Unreachable')).toBeInTheDocument()
+  })
+})
+
+describe('reader routes', () => {
+  it.each(['/c/signal-lost/p/0', '/c/signal-lost/p/01', '/c/signal-lost/p/abc', '/c/signal-lost/p/99999'])(
+    'treats %s as not found',
+    async (path) => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'))
+      renderPage(path)
+      expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    },
+  )
+
+  it('looks a deep-linked comic up by its slug', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'))
+    renderPage('/c/no-such-comic/p/2')
+    expect(await screen.findByText('Comic not found.')).toBeInTheDocument()
   })
 })
