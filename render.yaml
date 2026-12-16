@@ -1,0 +1,32 @@
+# Render Blueprint for the API (docs/ARCHITECTURE.md §3). Secrets use `sync: false`:
+# Render asks for them once in the dashboard and they never live in git.
+services:
+  - type: web
+    name: crowdcomic-api
+    runtime: python
+    plan: free
+    region: oregon # same region as the prod Supabase project (us-west-2)
+    rootDir: backend
+    buildCommand: pip install uv==0.13.16 && uv sync --frozen --no-dev
+    startCommand: .venv/bin/uvicorn crowdcomic.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass # deploy main only after CI is green
+    buildFilter:
+      paths: [backend/**]
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.15
+      - key: ENV
+        value: prod
+      - key: AI_MODE
+        value: fake # V0 makes no AI calls; switch to real once the budget guard (V6) ships
+      - key: DATABASE_URL # prod project session pooler URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: CORS_ORIGINS # e.g. https://crowd-comic.vercel.app
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

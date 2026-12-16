@@ -17,7 +17,9 @@ supabase db push --remote --dry-run && supabase db push --remote
 supabase link --project-ref uejtlvtxfyzalmfofrds            # back to dev
 ```
 
-Local secrets: `cp .env.example .env` and fill in the dev DB password and keys from the dashboard.
+Local secrets live in per-app, git-ignored files: `backend/.env` (from `backend/.env.example`) and
+`frontend/.env.local` (from `frontend/.env.example`). Fill in the dev DB password and keys from
+the dashboard.
 The CLI doesn't need the DB password (it uses your `supabase login` session); the backend does.
 Schema changes live only in `supabase/migrations/` and are applied with the Supabase CLI.
 
@@ -54,3 +56,21 @@ Schema changes live only in `supabase/migrations/` and are applied with the Supa
 - `seed.sql` is for local data only; `db push` never runs it.
 - Keys and connection strings are never committed. Frontend env: Supabase URL + publishable key.
   Backend env: pooler DB URL + secret key (Render env vars, local `.env`).
+
+## Backend and frontend
+
+See the README quick start. Windows notes:
+
+- Run uvicorn with `--loop asyncio:SelectorEventLoop`: psycopg's async driver can't use the
+  default Proactor loop. Render (Linux) doesn't need it.
+- `backend/.python-version` pins **3.12.15**. The 3.12.16 build from uv was blocked by Windows
+  Smart App Control (unsigned `unicodedata` DLL) on the owner's machine.
+
+## Deploys
+
+- **Vercel** (frontend): project root `frontend/`, framework Vite; `frontend/vercel.json` rewrites
+  every path to `index.html` (SPA). Env: `VITE_API_URL` (Render URL), `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY` (prod project).
+- **Render** (backend): Blueprint `render.yaml` at the repo root (root `backend/`, health check
+  `/health`, deploys after CI passes). Secrets are entered in the Render dashboard.
+- Migrations reach prod only via the explicit relink flow above, before the backend that needs them.

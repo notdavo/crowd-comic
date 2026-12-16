@@ -6,3 +6,7 @@ __pycache__/
 .venv/
 dist/
 scripts/github/issue-map.json
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+*.tsbuildinfo
