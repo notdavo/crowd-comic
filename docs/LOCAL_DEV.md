@@ -5,9 +5,20 @@
 Two cloud projects, no local Docker stack (owner decision):
 
 - **prod:** `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, region us-west-2, Postgres 17)
-- **dev:** a separate Free project for trying migrations and running integration tests (to be created)
+- **dev:** `crowd-comic'dev` (ref `uejtlvtxfyzalmfofrds`, region us-east-1, Postgres 17), for trying
+  migrations and running integration tests
 
-Push migrations to dev first, then to prod.
+The repo stays **linked to dev**. Push migrations to dev first, then to prod:
+
+```
+supabase db push --remote                                   # dev (linked)
+supabase link --project-ref hvcxkdnuxxjcuymnusnc            # switch to prod
+supabase db push --remote --dry-run && supabase db push --remote
+supabase link --project-ref uejtlvtxfyzalmfofrds            # back to dev
+```
+
+Local secrets: `cp .env.example .env` and fill in the dev DB password and keys from the dashboard.
+The CLI doesn't need the DB password (it uses your `supabase login` session); the backend does.
 Schema changes live only in `supabase/migrations/` and are applied with the Supabase CLI.
 
 ### One-time setup
@@ -16,7 +27,7 @@ Schema changes live only in `supabase/migrations/` and are applied with the Supa
    [releases page](https://github.com/supabase/cli/releases) (`supabase_windows_amd64.tar.gz`)
    somewhere on `PATH`, e.g. `~/.local/bin`. Don't use `npm i -g supabase`: that isn't supported.
 2. `supabase login` (opens the browser; needs an interactive terminal).
-3. `supabase link --project-ref hvcxkdnuxxjcuymnusnc`
+3. `supabase link --project-ref uejtlvtxfyzalmfofrds` (dev)
 4. Optional: the local stack (`supabase start`) needs Docker Desktop. We don't use it; dev testing happens on the dev project.
 
 ### Daily commands
