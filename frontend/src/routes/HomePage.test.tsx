@@ -3,6 +3,9 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { HomePage } from './HomePage'
 
+// The comic reader has its own tests; here it just needs to resolve.
+vi.mock('../comic/api', () => ({ fetchCurrentComic: async () => null, fetchPage: async () => null }))
+
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
