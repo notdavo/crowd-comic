@@ -200,3 +200,68 @@ def test_user_cannot_escalate_own_profile(conn: psycopg.Connection, column: str)
     value = "'admin'" if column == "role" else "true"
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         conn.execute(f"update public.profiles set {column} = {value} where id = %s", (me,))  # noqa: S608 (fixed test values)
+
+
+# --- V2 (#70): page history + deep links ---------------------------------------------------
+
+
+def add_page(conn: psycopg.Connection, comic_id: uuid.UUID, n: int, published: bool) -> uuid.UUID:
+    row = conn.execute(
+        "insert into public.pages (comic_id, page_number, summary, is_published, published_at)"
+        " values (%s, %s, 's', %s, case when %s then now() end) returning id",
+        (comic_id, n, published, published),
+    ).fetchone()
+    assert row is not None
+    return row[0]
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated"])
+def test_page_index_lists_only_published_pages_in_order(
+    conn: psycopg.Connection, role: str
+) -> None:
+    res = seed_as(conn, slug())
+    add_page(conn, res.comic_id, 3, published=True)
+    add_page(conn, res.comic_id, 2, published=True)
+    add_page(conn, res.comic_id, 4, published=False)  # being drawn right now
+
+    as_role(conn, role)
+    # The reader's thumbnail-index query (frontend/src/comic/api.ts fetchPageIndex).
+    numbers = [
+        r[0]
+        for r in conn.execute(
+            "select page_number from public.pages where comic_id = %s and is_published"
+            " order by page_number",
+            (res.comic_id,),
+        ).fetchall()
+    ]
+    assert numbers == [1, 2, 3]
+    # A deep link to the unpublished page finds nothing, even without the is_published filter.
+    hidden = conn.execute(
+        "select id from public.pages where comic_id = %s and page_number = 4", (res.comic_id,)
+    ).fetchall()
+    assert hidden == []
+
+
+def test_published_pages_index_exists(conn: psycopg.Connection) -> None:
+    row = conn.execute(
+        "select indexdef from pg_indexes"
+        " where schemaname = 'public' and indexname = 'pages_published_by_number'"
+    ).fetchone()
+    assert row is not None
+    assert "(comic_id, page_number)" in row[0]
+    assert "WHERE is_published" in row[0]
+
+
+def test_page_lookup_uses_published_index(conn: psycopg.Connection) -> None:
+    res = seed_as(conn, slug())
+    conn.execute("set local enable_seqscan = off")  # tiny tables: force the planner's hand
+    conn.execute("set local enable_bitmapscan = off")
+    plan = "\n".join(
+        r[0]
+        for r in conn.execute(
+            "explain select id from public.pages where comic_id = %s and is_published"
+            " order by page_number",
+            (res.comic_id,),
+        ).fetchall()
+    )
+    assert "pages_published_by_number" in plan

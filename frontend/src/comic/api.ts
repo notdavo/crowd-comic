@@ -32,11 +32,20 @@ export interface Page {
   panels: Panel[]
 }
 
+export interface PageSummary {
+  page_number: number
+  caption: string | null
+  /** First panel, used as the page's thumbnail; null if the page has no panels. */
+  thumb: { image_url: string; width: number; height: number; alt_text: string } | null
+}
+
+const COMIC_COLUMNS = 'id, slug, title, premise, status, max_pages'
+
 /** The comic being told now: the newest active one, else the newest completed one. */
 export async function fetchCurrentComic(): Promise<Comic | null> {
   const { data, error } = await getSupabase()
     .from('comics')
-    .select('id, slug, title, premise, status, max_pages')
+    .select(COMIC_COLUMNS)
     .in('status', ['active', 'completed'])
     .order('status', { ascending: true }) // enum order: active before completed
     .order('created_at', { ascending: false })
@@ -44,6 +53,38 @@ export async function fetchCurrentComic(): Promise<Comic | null> {
     .maybeSingle()
   if (error) throw new Error(error.message)
   return data as Comic | null
+}
+
+/** A visible comic by its URL slug (RLS hides drafts and paused comics: they return null). */
+export async function fetchComicBySlug(slug: string): Promise<Comic | null> {
+  const { data, error } = await getSupabase().from('comics').select(COMIC_COLUMNS).eq('slug', slug).maybeSingle()
+  if (error) throw new Error(error.message)
+  return data as Comic | null
+}
+
+/** Every published page of a comic, oldest first, with its first panel as a thumbnail. */
+export async function fetchPageIndex(comicId: string): Promise<PageSummary[]> {
+  const sb = getSupabase()
+  const { data, error } = await sb
+    .from('pages')
+    .select('page_number, caption, panels(image_path, width, height, alt_text)')
+    .eq('comic_id', comicId)
+    .eq('is_published', true)
+    .eq('panels.panel_index', 1)
+    .order('page_number', { ascending: true })
+  if (error) throw new Error(error.message)
+
+  const storage = sb.storage.from(ASSET_BUCKET)
+  return data.map((pg) => {
+    const p = pg.panels[0]
+    return {
+      page_number: pg.page_number,
+      caption: pg.caption,
+      thumb: p
+        ? { image_url: storage.getPublicUrl(p.image_path).data.publicUrl, width: p.width, height: p.height, alt_text: p.alt_text }
+        : null,
+    }
+  })
 }
 
 /** A published page with its panels; the latest one when `pageNumber` is omitted. */

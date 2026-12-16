@@ -41,20 +41,35 @@ const PAGE = {
   })),
 }
 
+/** Pages 1..n of the same comic; each has its own caption so the reader shows which one is open. */
+const pagesUpTo = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ ...PAGE, id: `p${i + 1}`, page_number: i + 1, caption: `Caption ${i + 1}` }))
+
 /** PostgREST returns an object for `Accept: application/vnd.pgrst.object+json`, else an array. */
 function rest(route: Route, row: unknown) {
   const wantsObject = (route.request().headers()['accept'] ?? '').includes('vnd.pgrst.object')
   return route.fulfill({ json: wantsObject ? row : row ? [row] : [] })
 }
 
-async function mockBackend(page: Page, opts: { comic?: unknown; page?: unknown } = {}) {
+async function mockBackend(page: Page, opts: { comic?: unknown; page?: unknown; pages?: (typeof PAGE)[] } = {}) {
   const selects: string[] = []
   await page.route(/\/(health|api\/)/, (r) => r.abort())
   await page.route(`${SUPABASE}/rest/v1/**`, (route) => {
     const url = new URL(route.request().url())
     selects.push(url.searchParams.get('select') ?? '')
-    if (url.pathname.endsWith('/comics')) return rest(route, 'comic' in opts ? opts.comic : COMIC)
-    if (url.pathname.endsWith('/pages')) return rest(route, 'page' in opts ? opts.page : PAGE)
+    if (url.pathname.endsWith('/comics')) {
+      const slug = url.searchParams.get('slug') // eq.<slug> on deep links
+      if ('comic' in opts) return rest(route, opts.comic)
+      return rest(route, !slug || slug === `eq.${COMIC.slug}` ? COMIC : null)
+    }
+    if (url.pathname.endsWith('/pages')) {
+      if ('page' in opts) return rest(route, opts.page)
+      const pages = opts.pages ?? [PAGE]
+      const isIndex = !(url.searchParams.get('select') ?? '').includes('bubbles')
+      if (isIndex) return route.fulfill({ json: pages }) // the thumbnail index: no bubbles
+      const n = url.searchParams.get('page_number') // eq.<n> on deep links, absent for "latest"
+      return rest(route, n ? (pages.find((p) => `eq.${p.page_number}` === n) ?? null) : pages.at(-1))
+    }
     return route.fulfill({ status: 404, json: {} })
   })
   await page.route(`${SUPABASE}/storage/v1/object/public/comic-assets/**`, (route) =>
@@ -116,4 +131,54 @@ test('shows a retry when Supabase is unreachable', async ({ page }) => {
   // Query + client retries with backoff run first, so allow time.
   await expect(page.getByText("Couldn't load the comic.")).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+})
+
+test('a visitor opens a deep link, browses with the keyboard and the thumbnail index', async ({ page }) => {
+  await mockBackend(page, { pages: pagesUpTo(3) })
+  await page.goto('/c/signal-lost/p/2') // a full page load: the SPA must serve the deep link
+  const label = page.getByTestId('page-label')
+  await expect(label).toHaveText('Page 2 of 10 · Caption 2')
+  await expect(page).toHaveTitle('Page 2 · Signal Lost · CrowdComic')
+
+  await page.keyboard.press('ArrowRight')
+  await expect(page).toHaveURL(/\/c\/signal-lost\/p\/3$/)
+  await expect(label).toHaveText('Page 3 of 10 · Caption 3')
+  await expect(page.getByRole('link', { name: /Next page/ })).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Previous page (2)' }).click()
+  await expect(page).toHaveURL(/\/c\/signal-lost\/p\/2$/)
+  await expect(label).toHaveText('Page 2 of 10 · Caption 2')
+  await page.keyboard.press('ArrowLeft')
+  await expect(label).toHaveText('Page 1 of 10 · Caption 1')
+
+  const index = page.getByRole('navigation', { name: 'All pages' })
+  await expect(index.getByRole('link')).toHaveCount(3)
+  await index.getByRole('link', { name: 'Page 3' }).click()
+  await expect(page).toHaveURL(/\/c\/signal-lost\/p\/3$/)
+  await expect(index.locator('[aria-current="page"]')).toHaveText('Page 3')
+
+  await page.goBack() // history works like any site
+  await expect(label).toHaveText('Page 1 of 10 · Caption 1')
+})
+
+test('the home page shows the latest page and links back to page 1', async ({ page }) => {
+  await mockBackend(page, { pages: pagesUpTo(3) })
+  await page.goto('/')
+  await expect(page.getByTestId('page-label')).toHaveText('Page 3 of 10 · Caption 3')
+  await page.getByRole('navigation', { name: 'All pages' }).getByRole('link', { name: 'Page 1' }).click()
+  await expect(page).toHaveURL(/\/c\/signal-lost\/p\/1$/)
+  await expect(page.getByTestId('page-label')).toHaveText('Page 1 of 10 · Caption 1')
+})
+
+test('unknown pages and comics get a friendly not-found', async ({ page }) => {
+  await mockBackend(page, { pages: pagesUpTo(2) })
+  await page.goto('/c/signal-lost/p/9')
+  await expect(page.getByText("Page 9 isn't published.")).toBeVisible()
+  await page.getByRole('link', { name: 'Go to the latest page' }).click()
+  await expect(page.getByTestId('page-label')).toHaveText('Page 2 of 10 · Caption 2')
+
+  await page.goto('/c/someone-else')
+  await expect(page.getByText('Comic not found.')).toBeVisible()
+  await page.goto('/c/signal-lost/p/abc')
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
 })
