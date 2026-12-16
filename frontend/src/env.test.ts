@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { parseEnv } from './env'
 
 describe('parseEnv', () => {
-  it('defaults the API URL and strips trailing slashes', () => {
-    expect(parseEnv({}).apiUrl).toBe('http://localhost:8000')
+  it('defaults to the same origin and strips trailing slashes', () => {
+    expect(parseEnv({}).apiUrl).toBe('')
     expect(parseEnv({ VITE_API_URL: 'https://api.example.com/' }).apiUrl).toBe('https://api.example.com')
   })
 
