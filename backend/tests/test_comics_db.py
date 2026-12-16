@@ -5,7 +5,6 @@ nothing is left behind, and uses its own slugs so existing seeded data doesn't i
 import dataclasses
 import json
 import uuid
-from collections.abc import Iterator
 
 import psycopg
 import pytest
@@ -14,12 +13,6 @@ from crowdcomic.seed.content import first_comic
 from crowdcomic.seed.run import SeedResult, upsert
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture
-def conn(database_url: str) -> Iterator[psycopg.Connection]:
-    with psycopg.connect(database_url) as c, c.transaction(force_rollback=True):
-        yield c
 
 
 def seed_as(conn: psycopg.Connection, slug: str, status: str = "active") -> SeedResult:

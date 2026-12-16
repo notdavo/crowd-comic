@@ -11,6 +11,11 @@ export interface PublicConfig {
   max_idea_chars: number
 }
 
+export interface ServerTime {
+  /** ISO 8601, UTC. */
+  now: string
+}
+
 export class ApiError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
@@ -36,4 +41,5 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 export const api = {
   health: (signal?: AbortSignal) => getJson<Health>('/health', signal),
   config: (signal?: AbortSignal) => getJson<PublicConfig>('/api/config', signal),
+  time: (signal?: AbortSignal) => getJson<ServerTime>('/api/time', signal),
 }

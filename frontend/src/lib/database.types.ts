@@ -152,6 +152,20 @@ export type Database = {
             referencedRelation: "comics"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "pages_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "public_rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pages_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds"
+            referencedColumns: ["id"]
+          },
         ]
       }
       panels: {
@@ -221,15 +235,119 @@ export type Database = {
         }
         Relationships: []
       }
+      rounds: {
+        Row: {
+          attempts: number
+          closes_at: string
+          comic_id: string
+          id: string
+          last_error: string | null
+          locked_until: string | null
+          opens_at: string
+          script: Json | null
+          status: Database["public"]["Enums"]["round_status"]
+          target_page_number: number
+          updated_at: string
+          winning_cluster_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          closes_at: string
+          comic_id: string
+          id?: string
+          last_error?: string | null
+          locked_until?: string | null
+          opens_at?: string
+          script?: Json | null
+          status?: Database["public"]["Enums"]["round_status"]
+          target_page_number: number
+          updated_at?: string
+          winning_cluster_id?: string | null
+        }
+        Update: {
+          attempts?: number
+          closes_at?: string
+          comic_id?: string
+          id?: string
+          last_error?: string | null
+          locked_until?: string | null
+          opens_at?: string
+          script?: Json | null
+          status?: Database["public"]["Enums"]["round_status"]
+          target_page_number?: number
+          updated_at?: string
+          winning_cluster_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rounds_comic_id_fkey"
+            columns: ["comic_id"]
+            isOneToOne: false
+            referencedRelation: "comics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
-      [_ in never]: never
+      public_rounds: {
+        Row: {
+          closes_at: string | null
+          comic_id: string | null
+          id: string | null
+          opens_at: string | null
+          phase: string | null
+          status: Database["public"]["Enums"]["round_status"] | null
+          target_page_number: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          closes_at?: string | null
+          comic_id?: string | null
+          id?: string | null
+          opens_at?: string | null
+          phase?: never
+          status?: Database["public"]["Enums"]["round_status"] | null
+          target_page_number?: number | null
+        }
+        Update: {
+          closes_at?: string | null
+          comic_id?: string | null
+          id?: string | null
+          opens_at?: string | null
+          phase?: never
+          status?: Database["public"]["Enums"]["round_status"] | null
+          target_page_number?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rounds_comic_id_fkey"
+            columns: ["comic_id"]
+            isOneToOne: false
+            referencedRelation: "comics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       [_ in never]: never
     }
     Enums: {
       comic_status: "draft" | "active" | "paused" | "completed"
+      round_status:
+        | "open"
+        | "closed"
+        | "reviewing"
+        | "clustering"
+        | "scripting"
+        | "illustrating"
+        | "publishing"
+        | "published"
+        | "no_ideas"
+        | "waiting_budget"
+        | "failed"
       user_role: "user" | "admin"
     }
     CompositeTypes: {
@@ -359,6 +477,19 @@ export const Constants = {
   public: {
     Enums: {
       comic_status: ["draft", "active", "paused", "completed"],
+      round_status: [
+        "open",
+        "closed",
+        "reviewing",
+        "clustering",
+        "scripting",
+        "illustrating",
+        "publishing",
+        "published",
+        "no_ideas",
+        "waiting_budget",
+        "failed",
+      ],
       user_role: ["user", "admin"],
     },
   },

@@ -1,9 +1,10 @@
 import asyncio
 import os
 import sys
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -57,3 +58,10 @@ def database_url() -> str:
     if not url or "<DB_PASSWORD>" in url:
         pytest.skip("DATABASE_URL not set (or still the .env.example placeholder)")
     return url
+
+
+@pytest.fixture
+def conn(database_url: str) -> Iterator[psycopg.Connection]:
+    """A connection whose whole test runs in a transaction that is rolled back."""
+    with psycopg.connect(database_url) as c, c.transaction(force_rollback=True):
+        yield c

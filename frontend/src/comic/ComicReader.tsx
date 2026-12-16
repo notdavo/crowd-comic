@@ -5,6 +5,7 @@ import { fetchPage, type Comic, type PageSummary } from './api'
 import { ComicPanel } from './ComicPanel'
 import { pageKey, useComic, usePage, usePageIndex } from './hooks'
 import { comicHref, pageHref } from './urls'
+import { RoundStatus } from '../round/RoundStatus'
 
 
 function Skeleton() {
@@ -179,6 +180,7 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
         </h2>
         <p className="mt-1 text-stone-600">{c.premise}</p>
       </header>
+      <RoundStatus comicId={c.id} comicStatus={c.status} />
       {page.isPending ? (
         <Skeleton />
       ) : page.isError ? (

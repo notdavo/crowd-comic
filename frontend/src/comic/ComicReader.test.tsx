@@ -13,6 +13,8 @@ vi.mock('./api', () => ({
   fetchPage: vi.fn(),
   fetchPageIndex: vi.fn(),
 }))
+// The round banner has its own tests (src/round); here the comic has no round yet.
+vi.mock('../round/api', () => ({ fetchCurrentRound: async () => null }))
 const api = vi.mocked(await import('./api'))
 const COMIC: Comic = {
   id: 'c1',
