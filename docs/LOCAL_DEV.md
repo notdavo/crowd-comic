@@ -5,7 +5,7 @@
 Two cloud projects, no local Docker stack (owner decision):
 
 - **prod:** `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, region us-west-2, Postgres 17)
-- **dev:** `crowd-comic'dev` (ref `uejtlvtxfyzalmfofrds`, region us-east-1, Postgres 17), for trying
+- **dev:** `crowd-comic-dev` (ref `uejtlvtxfyzalmfofrds`, region us-east-1, Postgres 17), for trying
   migrations and running integration tests
 
 The repo stays **linked to dev**. Push migrations to dev first, then to prod:

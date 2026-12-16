@@ -24,7 +24,7 @@ A comic where the community submits one idea per 24 h round. AI moderates and cl
 
 ## Status (2026-12-16)
 - Planning done; **no application code yet**. No AI accounts, Vercel or Render connection yet.
-- #5 done (branch `chore/5-supabase-setup`): Supabase project `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, us-west-2, PG 17) linked; extensions migration pushed. Data API on, auto-grant **off**, auto-RLS **on**. Owner decision: **no Docker / local stack**. Dev project `crowd-comic'dev` (ref `uejtlvtxfyzalmfofrds`, us-east-1) has the same migration; the repo stays **linked to dev**, and prod pushes need an explicit relink. Local secrets go in git-ignored `.env` (template: `.env.example`). See `docs/LOCAL_DEV.md`.
+- #5 done (branch `chore/5-supabase-setup`): Supabase project `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, us-west-2, PG 17) linked; extensions migration pushed. Data API on, auto-grant **off**, auto-RLS **on**. Owner decision: **no Docker / local stack**. Dev project `crowd-comic-dev` (ref `uejtlvtxfyzalmfofrds`, us-east-1) has the same migration; the repo stays **linked to dev**, and prod pushes need an explicit relink. Local secrets go in git-ignored `.env` (template: `.env.example`). See `docs/LOCAL_DEV.md`.
 - Supabase CLI v3 (`~/.local/bin/supabase.exe`): config is `supabase/config.jsonc`; commands hit the **local** stack unless `--remote` is passed; remote SQL from an agent needs `--read-only`.
 - **Next:** #8 AI accounts (manual, owner) → **#68 V0 walking skeleton** (first code). In parallel: #10 style guide → #11 image bake-off.
 - Slice order: #68 → #69 → #70/#71 → #72 → #73 → #74 → #75 → #76 → #77 → #78 → #79 → #80–#82 → hardening/launch (#49–#54).
