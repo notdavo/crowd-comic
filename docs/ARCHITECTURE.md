@@ -52,7 +52,7 @@ These are the places where the brief, taken literally, would add cost or complex
      │ read (anon key, RLS public-read)          │ write (JWT bearer)
      ▼                                           ▼
 ┌──────────── Supabase (Free) ──────────────┐  ┌──────── Render (Free web service) ────────┐
-│ Postgres 15 + pgvector + pg_cron + pg_net │  │ FastAPI (single process)                  │
+│ Postgres 17 + pgvector + pg_cron + pg_net │  │ FastAPI (single process)                  │
 │ Auth (email + optional OAuth, Turnstile)  │◀─┤  api/      submit, me, admin              │
 │ Storage: public bucket `comic-assets`     │  │  pipeline/ tick → step state machine      │
 │                                           │  │  ai/       provider adapters + router     │
@@ -166,7 +166,7 @@ class ImageModel(Protocol):     # generate(prompt, refs, size) -> (bytes, Usage)
 crowd-comic/
 ├── frontend/          # Vite React TS app
 ├── backend/           # FastAPI app (src/crowdcomic/{api,pipeline,ai,budget,moderation,db})
-├── supabase/          # config.toml, migrations/, seed.sql
+├── supabase/          # config.jsonc, migrations/, seed.sql
 ├── docs/              # this file, ADRs, prompts/
 └── .github/workflows/ # ci.yml
 ```

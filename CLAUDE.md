@@ -22,7 +22,9 @@ A comic where the community submits one idea per 24 h round. AI moderates and cl
 - Model routing: OpenAI omni-moderation (free) → Claude Haiku 5.5 for borderline cases. text-embedding-3-small for embeddings. Claude Sonnet 5.5 for the narrative script (vs Opus 5.5: decision D1). Panel images: decided by spike S1 (#11).
 - Hosting: Vercel Hobby, Supabase Free, Render Free. Budget defaults: $1/day, $8/comic.
 
-## Status (2026-12-15)
-- Planning done; **no application code yet**. No Supabase project, AI accounts, Vercel or Render connection yet.
-- **Start here:** #5 Supabase project (manual, owner) and #8 AI accounts (manual, owner) → **#68 V0 walking skeleton** (first code). In parallel: #10 style guide → #11 image bake-off.
+## Status (2026-12-16)
+- Planning done; **no application code yet**. No AI accounts, Vercel or Render connection yet.
+- #5 done (branch `chore/5-supabase-setup`): Supabase project `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, us-west-2, PG 17) linked; extensions migration pushed. Data API on, auto-grant **off**, auto-RLS **on**. Owner decision: **no Docker / local stack**; use a separate Supabase **dev project** for testing (to be created) and keep `crowd-comic` as prod. See `docs/LOCAL_DEV.md`.
+- Supabase CLI v3 (`~/.local/bin/supabase.exe`): config is `supabase/config.jsonc`; commands hit the **local** stack unless `--remote` is passed; remote SQL from an agent needs `--read-only`.
+- **Next:** #8 AI accounts (manual, owner) → **#68 V0 walking skeleton** (first code). In parallel: #10 style guide → #11 image bake-off.
 - Slice order: #68 → #69 → #70/#71 → #72 → #73 → #74 → #75 → #76 → #77 → #78 → #79 → #80–#82 → hardening/launch (#49–#54).
