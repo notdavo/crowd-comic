@@ -1,0 +1,56 @@
+# Local development
+
+## Supabase
+
+Two cloud projects, no local Docker stack (owner decision):
+
+- **prod:** `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, region us-west-2, Postgres 17)
+- **dev:** `crowd-comic-dev` (ref `uejtlvtxfyzalmfofrds`, region us-east-1, Postgres 17), for trying
+  migrations and running integration tests
+
+The repo stays **linked to dev**. Push migrations to dev first, then to prod:
+
+```
+supabase db push --remote                                   # dev (linked)
+supabase link --project-ref hvcxkdnuxxjcuymnusnc            # switch to prod
+supabase db push --remote --dry-run && supabase db push --remote
+supabase link --project-ref uejtlvtxfyzalmfofrds            # back to dev
+```
+
+Local secrets: `cp .env.example .env` and fill in the dev DB password and keys from the dashboard.
+The CLI doesn't need the DB password (it uses your `supabase login` session); the backend does.
+Schema changes live only in `supabase/migrations/` and are applied with the Supabase CLI.
+
+### One-time setup
+
+1. Install the CLI (v3+). On Windows, put `supabase.exe` from the
+   [releases page](https://github.com/supabase/cli/releases) (`supabase_windows_amd64.tar.gz`)
+   somewhere on `PATH`, e.g. `~/.local/bin`. Don't use `npm i -g supabase`: that isn't supported.
+2. `supabase login` (opens the browser; needs an interactive terminal).
+3. `supabase link --project-ref uejtlvtxfyzalmfofrds` (dev)
+4. Optional: the local stack (`supabase start`) needs Docker Desktop. We don't use it; dev testing happens on the dev project.
+
+### Daily commands
+
+> CLI v3 targets the **local** stack by default. Add `--remote` to act on the cloud project.
+
+| Task | Command |
+|---|---|
+| Start local stack (Postgres, Auth, Storage, Studio) | `supabase start` |
+| Local URLs and keys | `supabase status` |
+| Recreate local DB: all migrations + `seed.sql` | `supabase db reset` |
+| New migration | `supabase migration new <name>` |
+| Diff local vs remote migrations | `supabase migration list --remote` |
+| Preview a push to the cloud | `supabase db push --remote --dry-run` |
+| Apply migrations to the cloud | `supabase db push --remote` |
+| Lint SQL | `supabase db lint` |
+| Stop local stack | `supabase stop` |
+
+### Rules
+
+- Every schema change is a migration. Don't edit the cloud DB from the dashboard: it drifts from git.
+- New tables get **RLS on and no grants** by default (project setting). Each migration that adds a
+  public-readable table must `grant select … to anon, authenticated` and add a policy explicitly.
+- `seed.sql` is for local data only; `db push` never runs it.
+- Keys and connection strings are never committed. Frontend env: Supabase URL + publishable key.
+  Backend env: pooler DB URL + secret key (Render env vars, local `.env`).

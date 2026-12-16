@@ -1,0 +1,2 @@
+-- Local dev seed data, loaded by `supabase db reset` (never by `db push`).
+-- Intentionally empty until the first tables land in V0 (#68).
