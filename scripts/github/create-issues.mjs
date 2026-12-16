@@ -5,7 +5,7 @@
 //   node scripts/github/create-issues.mjs --repo OWNER/NAME [--project "CrowdComic MVP"] [--dry-run]
 // Requires: gh authenticated with scopes repo + project  (gh auth refresh -s project)
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +50,7 @@ try {
   console.log(`✓ ${MILESTONES.length} milestones`);
 
   // 3. Issues (in order, so dependencies already have numbers)
-  const existing = DRY ? [] : gh(["issue", "list", "-R", REPO, "--state", "all", "--limit", "1000", "--json", "number,title,url"], { json: true });
+  const existing = DRY ? [] : gh(["issue", "list", "-R", REPO, "--state", "all", "--limit", "1000", "--json", "number,title,url,state"], { json: true });
   const map = {}; // key -> {number, url}
   let n = 1000;
   // topological order: dependencies first, otherwise keep backlog order
@@ -64,7 +64,6 @@ try {
   ITEMS.forEach(visit);
   for (const item of ordered) {
     const found = existing.find((e) => e.title === item.title);
-    if (found) { map[item.key] = { number: found.number, url: found.url }; continue; }
     const deps = (item.deps ?? []).map((d) => {
       if (!map[d]) throw new Error(`${item.key}: dependency ${d} not created yet (order backlog.mjs)`);
       return `#${map[d].number}`;
@@ -73,6 +72,17 @@ try {
       item.body.replaceAll("{{ARCH_URL}}", ARCH_URL) + `\n\n<sub>backlog key: \`${item.key}\`</sub>`;
     const file = path.join(tmp, `${item.key}.md`);
     writeFileSync(file, body);
+    if (found) {
+      map[item.key] = { number: found.number, url: found.url };
+      if (found.state === "OPEN") { // sync body, labels, milestone
+        const argv = ["issue", "edit", String(found.number), "-R", REPO, "--body-file", file];
+        for (const l of item.labels) argv.push("--add-label", l);
+        argv.push(...(item.milestone ? ["--milestone", item.milestone] : ["--remove-milestone"]));
+        gh(argv);
+        console.log(`  ~ #${found.number} ${item.title}`);
+      }
+      continue;
+    }
     const argv = ["issue", "create", "-R", REPO, "--title", item.title, "--body-file", file];
     for (const l of item.labels) argv.push("--label", l);
     if (item.milestone) argv.push("--milestone", item.milestone);
@@ -82,6 +92,29 @@ try {
     console.log(`  #${number} ${item.title}`);
   }
   console.log(`✓ ${ITEMS.length} issues`);
+
+  // 3b. Close issues superseded by slices (old keys resolved via the previous issue-map.json)
+  const mapPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "issue-map.json");
+  const oldMap = existsSync(mapPath) ? JSON.parse(readFileSync(mapPath, "utf8")) : {};
+  for (const item of ITEMS) {
+    for (const oldKey of item.supersedes ?? []) {
+      const old = oldMap[oldKey];
+      const ex = old && existing.find((e) => e.number === old.number);
+      if (!ex || ex.state !== "OPEN") continue;
+      gh(["issue", "close", String(old.number), "-R", REPO, "--reason", "not planned",
+        "--comment", `Superseded by vertical slice #${map[item.key].number} (${item.title}): the backlog now ships DB + API + UI together per feature.`]);
+      console.log(`  x #${old.number} → #${map[item.key].number}`);
+    }
+  }
+  for (const [k, v] of Object.entries(oldMap)) if (!map[k]) map[k] = v; // keep history
+
+  // 3c. Close milestones that are no longer part of the plan
+  for (const m of existingMs) {
+    if (m.state === "open" && !MILESTONES.some((x) => x.title === m.title)) {
+      gh(["api", "-X", "PATCH", `repos/${REPO}/milestones/${m.number}`, "-f", "state=closed"]);
+      console.log(`  x milestone ${m.title}`);
+    }
+  }
 
   // 4. Project board
   const projects = DRY ? { projects: [] } : gh(["project", "list", "--owner", OWNER, "--format", "json", "--limit", "100"], { json: true });

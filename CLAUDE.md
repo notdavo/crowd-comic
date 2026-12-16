@@ -1,0 +1,28 @@
+# CrowdComic — context for Claude Code sessions
+
+A comic where the community submits one idea per 24 h round. AI moderates and clusters the ideas, the code picks the most-supported cluster, an LLM writes a 3-panel script, an image model draws the panels, and the page is published. 10 pages per comic. A low-cost portfolio project.
+
+## Where things are
+- **Plan:** `docs/ARCHITECTURE.md`. Architecture, model/cost matrix, DB schema, security and budget controls, open decisions D1–D17. Read the relevant section before building a slice.
+- **Backlog source of truth:** `scripts/github/backlog.mjs`. `docs/BACKLOG.md` is generated from it (`node scripts/github/render-backlog.mjs`). `node scripts/github/create-issues.mjs --repo notdavo/crowd-comic` syncs it to GitHub idempotently: it creates new issues, updates open ones, and closes superseded ones.
+- **GitHub:** repo https://github.com/notdavo/crowd-comic (public) · board https://github.com/users/notdavo/projects/1 · `gh` is authed as `notdavo` with the `project` scope.
+- `scripts/github/backlog-v1-horizontal.mjs` is the old layer-by-layer plan. It is kept only for history and the supersede mapping. Don't add work there.
+
+## How to work (owner's rules)
+- **Vertical slices only.** Each issue/PR delivers one feature through every layer it needs: DB migration + RLS → FastAPI endpoint → React UI → tests → deployed. Never build all the frontend first, then the API, then the backend. Every slice issue carries a Definition of Done.
+- One slice = one branch = one PR that references the issue (`Closes #N`). Commit or push only when asked.
+- Never put secrets in git or chat. The frontend only ever gets the Supabase publishable/anon key and the Turnstile site key.
+- Paid AI calls only on the backend, only through the budget guard (slice V6 / #74), never triggered by unauthenticated requests.
+
+## Key architecture decisions (details in ARCHITECTURE.md)
+- Modular monolith: one FastAPI app (`api`, `pipeline`, `ai`, `budget`, `moderation`, `db`), Python 3.12 + uv + psycopg 3 with explicit SQL. Migrations via the Supabase CLI.
+- Frontend: Vite + React + TS + Tailwind + TanStack Query. **Reads go straight to Supabase via RLS**; writes go through FastAPI.
+- The `rounds` table is the job queue. pg_cron + pg_net call `POST /internal/tick` every 10 min, and each tick runs one idempotent step. No Celery/Redis.
+- The winner is chosen by code (unique users per cluster). Speech bubbles are rendered by the frontend, not by the image model.
+- Model routing: OpenAI omni-moderation (free) → Claude Haiku 5.5 for borderline cases. text-embedding-3-small for embeddings. Claude Sonnet 5.5 for the narrative script (vs Opus 5.5: decision D1). Panel images: decided by spike S1 (#11).
+- Hosting: Vercel Hobby, Supabase Free, Render Free. Budget defaults: $1/day, $8/comic.
+
+## Status (2026-12-15)
+- Planning done; **no application code yet**. No Supabase project, AI accounts, Vercel or Render connection yet.
+- **Start here:** #5 Supabase project (manual, owner) and #8 AI accounts (manual, owner) → **#68 V0 walking skeleton** (first code). In parallel: #10 style guide → #11 image bake-off.
+- Slice order: #68 → #69 → #70/#71 → #72 → #73 → #74 → #75 → #76 → #77 → #78 → #79 → #80–#82 → hardening/launch (#49–#54).

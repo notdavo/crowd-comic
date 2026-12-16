@@ -463,18 +463,21 @@ No secret should ever be pasted into this chat or committed. Secrets go into eac
 
 ---
 
-## 9. Roadmap (milestones → GitHub issues)
+## 9. Roadmap: vertical slices
 
-| Milestone | Goal | Exit criteria |
-|---|---|---|
-| **M0 Foundations** | Repo, tooling, accounts, CI | CI green; Supabase linked; both apps deploy a "hello" build |
-| **S Spikes** | De-risk images and style | Image model chosen with data; style guide and character sheet approved |
-| **M1 Reader** | Anonymous reading of a seeded comic | Published pages readable on Vercel with bubbles and history |
-| **M2 Auth & submissions** | Logged-in users submit one moderated idea per round | Duplicates rejected by the DB; anonymous visitors see a locked input |
-| **M3 AI pipeline** | Manual pipeline run produces a page | `admin run` → reviewed → clustered → scripted → illustrated → published |
-| **M4 Automation & budget** | Fully automatic daily cycle with cost guards | A 24 h round closes and publishes with no human; budget exhaustion degrades gracefully |
-| **M5 Admin & hardening** | Operable and safe in public | Admin panel, rate limits, security review, Supabase pause test |
-| **M6 Launch & portfolio** | Measurable, explainable project | Eval results, cost report, README with architecture and ADRs, first public comic |
+**Working rule:** work is split into **vertical slices**. Each slice delivers one user-visible capability through every layer it needs, together: DB migration + RLS → API → UI → tests → deployed. No layer is built ahead of a slice that uses it. Each slice ends with a demo on the live URL. A shared *Definition of Done* is part of every slice issue.
+
+| Milestone | Slices (in order) |
+|---|---|
+| **V0 Walking Skeleton** | Supabase project · AI accounts · **V0** React → FastAPI → Supabase deployed with CI · ADRs |
+| **S Spikes** (run alongside V1–V2) | S2 style guide → S1 image bake-off · S3 narrative prompt · S4 pg_cron tick · decisions log |
+| **V1 Read the Comic** | **V1** read seeded page with bubbles · **V2** page history · **V3** round + countdown |
+| **V2 Participate** | **V4** auth end to end · **V5** one idea per round · **V6** AI cost guard · **V7** moderation · **V8** Turnstile + rate limits |
+| **V3 AI Pipeline** | **V9** round closes → crowd's choice shown · **V10** choice → published page |
+| **V4 Automation & Operations** | **V11** automatic daily cycle · **V12** admin operations · **V13** cost dashboard · **V14** new comic wizard |
+| **V5 Hardening & Launch** | security review · observability · free-tier runbook · evals · portfolio docs · launch |
+
+V6 (the cost guard) comes **before** the first paid AI call (V7 moderation is free but logged; V9 is the first paid call).
 
 Detailed issues are listed in `docs/BACKLOG.md`.
 
