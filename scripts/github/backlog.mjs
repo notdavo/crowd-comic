@@ -133,7 +133,7 @@ const SLICES = [
     ["M3-2", "M3-3", "M3-7", "M3-8", "M3-9", "M3-10"],
     "As a visitor, the next page (art + dialogue) appears in the reader after the round is processed.",
     {
-      ai: ["Image adapter for the model chosen in S1 (refs, size, seed, WebP)"],
+      ai: ["Image adapter for gpt-image-2 with the settings from S1 (refs, size, WebP)"],
       pipeline: ["scripting step: context builder (bible, summaries, pacing, untrusted ideas) → narrative model → Pydantic validation → output moderation",
         "illustrating step: per-panel prompts with verbatim character descriptors + refs, attempt caps, resumable, deterministic storage paths",
         "publishing step: one transaction inserts page + panels and opens the next round (or completes the comic)"],
@@ -188,6 +188,45 @@ const KEEP = {
   "M6-2": { milestone: "V5 Hardening & Launch", deps: ["M6-1", "V13"] },
   "M6-3": { milestone: "V5 Hardening & Launch", deps: ["M5-4", "M5-6", "V11"] },
 };
-const kept = V1.filter((i) => KEEP[i.key] || i.labels.includes("future")).map((i) => ({ ...i, ...(KEEP[i.key] ?? {}) }));
+const ARCH = (s) => `\n\n_Ref: [docs/ARCHITECTURE.md §${s}](https://github.com/notdavo/crowd-comic/blob/main/docs/ARCHITECTURE.md)_`;
+
+// Content overrides for kept items (owner decision 2026-12-16: only Anthropic + OpenAI, prepaid).
+const OVERRIDES = {
+  "M0-8": {
+    title: "Create Anthropic + OpenAI accounts, API keys and prepaid spend caps",
+    body: `Only two providers, both **prepaid**: the loaded credit is the hard cap, so a bug can never spend more.
+
+**Manual steps (owner)**
+- [ ] Anthropic Console: API key, prepaid credit (~$5), monthly spend limit
+- [ ] OpenAI: API key, prepaid credit (~$5), usage limit (moderation is free; embeddings + images are paid)
+- [ ] Put keys only in the local git-ignored \`.env\` (later: Render env vars). Never in chat or git.
+
+**Repo**
+- [ ] \`AI_MODE=fake\` is the default: tests and dev use fake adapters at $0; \`real\` only on purpose
+- [ ] Smoke script (run locally, \`AI_MODE=real\`) calls each provider once and prints the cost
+
+**Acceptance criteria**
+- Smoke script succeeds for both providers; total cost < $0.10.` + ARCH("8"),
+  },
+  S1: {
+    title: "Spike: validate gpt-image-2 for consistent stick-figure panels",
+    body: `D2 is decided: **OpenAI \`gpt-image-2\`** (keeps us on two prepaid providers). This spike only tunes it. **Time-box: half a day, budget ≤ $2.**
+
+**Method**
+- [ ] Check the current gpt-image-2 price on the official page
+- [ ] Fixed style preamble + character sheet from S2 as reference image(s) (edits endpoint)
+- [ ] 3 scripted panels × {low, medium} quality × {with, without} reference × 2 runs
+- [ ] Score 1–5: character consistency, style adherence, empty top band for bubbles, unwanted text; record cost + latency
+- [ ] Results in \`docs/spikes/S1-image-settings.md\`
+
+**Acceptance criteria**
+- Quality setting + prompt recipe chosen; \`config/models.yaml\` default set.
+- If results are unusable: record why and reopen D2 (the image adapter makes swapping a provider one new class).` + ARCH("4"),
+  },
+};
+const patchD = (i) => i.key !== "D" ? i : { ...i, body: i.body.replace("- [ ] D2 Image model — via S1", "- [x] D2 Image model: gpt-image-2 (OpenAI), decided 2026-12-16; S1 tunes settings") };
+
+const kept = V1.filter((i) => KEEP[i.key] || i.labels.includes("future"))
+  .map((i) => patchD({ ...i, ...(KEEP[i.key] ?? {}), ...(OVERRIDES[i.key] ?? {}) }));
 
 export const ITEMS = [...kept.filter((i) => i.key.startsWith("M0")), ...SLICES, ...kept.filter((i) => !i.key.startsWith("M0"))];

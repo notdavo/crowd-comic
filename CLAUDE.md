@@ -19,7 +19,7 @@ A comic where the community submits one idea per 24 h round. AI moderates and cl
 - Frontend: Vite + React + TS + Tailwind + TanStack Query. **Reads go straight to Supabase via RLS**; writes go through FastAPI.
 - The `rounds` table is the job queue. pg_cron + pg_net call `POST /internal/tick` every 10 min, and each tick runs one idempotent step. No Celery/Redis.
 - The winner is chosen by code (unique users per cluster). Speech bubbles are rendered by the frontend, not by the image model.
-- Model routing: OpenAI omni-moderation (free) → Claude Haiku 5.5 for borderline cases. text-embedding-3-small for embeddings. Claude Sonnet 5.5 for the narrative script (vs Opus 5.5: decision D1). Panel images: decided by spike S1 (#11).
+- Model routing: OpenAI omni-moderation (free) → Claude Haiku 5.5 for borderline cases. text-embedding-3-small for embeddings. Claude Sonnet 5.5 for the narrative script (vs Opus 5.5: decision D1). Panel images: OpenAI `gpt-image-2` (D2, decided 2026-12-16; S1 #11 tunes settings). **Only two AI providers, both prepaid: Anthropic + OpenAI.** Tests/dev use fake adapters (`AI_MODE=fake`).
 - Hosting: Vercel Hobby, Supabase Free, Render Free. Budget defaults: $1/day, $8/comic.
 
 ## Status (2026-12-16)

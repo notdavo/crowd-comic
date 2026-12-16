@@ -60,12 +60,12 @@ These are the places where the brief, taken literally, would add cost or complex
 │   /internal/tick  (shared secret)         │  │  moderation/ rules + model                │
 └───────────────────────────────────────────┘  └───────────────┬───────────────────────────┘
                                                                │ server-side only
-                                  ┌────────────────────────────┼───────────────────────────┐
-                                  ▼                            ▼                           ▼
-                        Anthropic API                    OpenAI API                 Google Gemini API
-                        narrative script (Sonnet 5.5)    moderation (free)          panel images
-                        borderline review / labels       embeddings (3-small)       (Flash Image tier)
-                        (Haiku 5.5)
+                                  ┌────────────────────────────┴──────────────┐
+                                  ▼                                           ▼
+                        Anthropic API                               OpenAI API
+                        narrative script (Sonnet 5.5)               moderation (free)
+                        borderline review / labels                  embeddings (3-small)
+                        (Haiku 5.5)                                 panel images (gpt-image-2)
 ```
 
 ### 2.1 Request flows
@@ -154,7 +154,7 @@ class ImageModel(Protocol):     # generate(prompt, refs, size) -> (bytes, Usage)
 | Backend | **Python 3.12 + FastAPI + Pydantic v2**, `psycopg` 3 (async) with explicit SQL in repository modules, managed with `uv` | SQLAlchemy 2 Core | The queries are small and Postgres-specific (`SKIP LOCKED`, `vector`), so explicit SQL stays readable. |
 | Backend host | **Render Free web service** | **Google Cloud Run** (better cold starts, needs a billing card), Railway (credits), Fly.io (no free tier for new users) | No card needed, Git deploys. It spins down after 15 min idle, which the 10-min tick mostly prevents (744 h/month fits in the 750 free hours). The step-wise pipeline means a sleeping instance never loses work. |
 | Scheduler | **pg_cron + pg_net** | GitHub Actions cron (hours of drift), Render cron (paid), Vercel cron (once a day on Hobby) | Reliable, free, already in the stack. |
-| AI SDKs | `anthropic`, `openai`, `google-genai` official SDKs behind adapters | LiteLLM | See §1.7. |
+| AI SDKs | `anthropic`, `openai` official SDKs behind adapters (adding a provider later = one new adapter) | LiteLLM | See §1.7. |
 | Clustering | `numpy` + `scikit-learn` `AgglomerativeClustering` (cosine, distance threshold) | HDBSCAN | Deterministic, with no "number of clusters" parameter, and scales fine to thousands of ideas. |
 | Images | `Pillow` (WebP conversion, size checks) | — | |
 | Observability | Structured JSON logs, the `ai_usage` ledger, an admin dashboard; Sentry free tier (optional) | Grafana Cloud | The ledger doubles as the measurable-results evidence for the portfolio. |
@@ -185,7 +185,7 @@ Prices are per million tokens unless noted. Anthropic prices come from Anthropic
 | **Embeddings** | Accepted ideas, once per round | **OpenAI `text-embedding-3-small`** (1536-d) | $0.02/M (verify) → ~$0.001 for 1,000 ideas | Gemini Embedding (~$0.15/M, verify); local `bge-small` (doesn't fit in 512 MB of free RAM alongside the app) | Cheapest hosted option and good at short-text similarity. |
 | **Cluster labels** | 1 call per round | **Claude Haiku 5.5** | ~$0.0005 | Skip the call and show the representative idea | A cosmetic UX improvement. |
 | **Narrative script** | 1 call per round (+ ≤1 retry) | **Claude Sonnet 5.5** (`claude-sonnet-5-5`, $2 / $10), structured output, effort `medium` | ~$0.05 per page | **Claude Opus 5.5** ($4 / $20, ~$0.10 per page) for higher quality; GPT or Gemini mid-tier | The part that matters most for quality. Decide with a blind A/B on 10 scripts in the eval harness, since the cost gap is only ~$1.50/month. |
-| **Panel images** | 3 per page (+ retries) | **Gemini 3.1 Flash Image ("Nano Banana 2")** at 0.5K–1K | ~$0.045–0.067 per image (verify) | **FLUX.1 Kontext Pro** via fal.ai (~$0.04, verify); Nano Banana 2 *Lite* (~$0.034, verify); OpenAI `gpt-image-2` low quality (price unverified; `gpt-image-1-mini` is deprecated) | Multi-reference image input means better character consistency. Choose with the **bake-off spike #S1**: same 3 panels × 3 models × 3 runs, scored on character consistency, style adherence, text leakage and cost. |
+| **Panel images** | 3 per page (+ retries) | **OpenAI `gpt-image-2`** (low/medium quality, reference images via the edits endpoint) | price unverified, check before S1 | Gemini 3.1 Flash Image ("Nano Banana 2", ~$0.045–0.067); FLUX.1 Kontext Pro via fal.ai (~$0.04). Not used: owner decision to stay on two prepaid providers (Anthropic + OpenAI) | Multi-reference image input means better character consistency. Choose with the **bake-off spike #S1**: same 3 panels × 3 models × 3 runs, scored on character consistency, style adherence, text leakage and cost. |
 | **Character reference sheet** | Once per comic | Same image model as the panels | ~$0.07–0.15 | Hand-drawn by the admin (free, best consistency) | The anchor for all later panels. |
 | **Output safety** | Script text + images | Moderation endpoint on the script (free) + the image provider's built-in filters | Free | — | Defense in depth before publishing. |
 
@@ -420,7 +420,7 @@ After the call, the row is updated to `settled` with the real cost, or to `relea
 3. **Per-comic budget**, checked in the same transaction.
 4. **Attempt caps:** script ≤2, image ≤2 per panel, round ≤5 step attempts with exponential backoff, then `failed` and an admin alert.
 5. **Hard request caps:** `max_tokens` set on every LLM call, fixed image size, max ideas sent to the LLM (top 3 clusters × 5 representatives).
-6. **Provider-side caps** as defense in depth: monthly spend limits in the Anthropic, OpenAI and Google consoles, set to about 2× the expected monthly spend.
+6. **Provider-side caps** as defense in depth: prepaid credit (the hard cap) plus monthly spend limits in the Anthropic and OpenAI consoles, set to about 2× the expected monthly spend.
 7. **Graceful degradation:** while waiting for budget, rounds sit in `waiting_budget`, the UI shows "The next page is delayed", and all published pages stay readable because reads never touch the backend.
 8. **Observability:** an admin dashboard showing spend per day, task, model and page, and cost per published page.
 
@@ -453,9 +453,8 @@ After the call, the row is updated to `settled` with the real cost, or to `relea
 | **Supabase** | Create a project (Free, choose a region near your users); enable `vector`, `pg_cron`, `pg_net`; create the Storage bucket; set Auth site URL and redirect URLs (Vercel domain + localhost); enable Turnstile; custom SMTP (D3). For the CLI: `supabase login` (personal access token) + `supabase link` | You create the project; the agent can run migrations once the CLI is linked |
 | **Vercel** | Import the GitHub repo (this grants the Vercel GitHub App access to that repo); root directory `frontend/`; env vars `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL`, `VITE_TURNSTILE_SITE_KEY` | You (dashboard) |
 | **Render** | Sign in with GitHub and grant access to the repo; create a Web Service (root `backend/`); env vars for all secrets | You (dashboard) |
-| **Anthropic** | Console account, API key, a monthly spend limit | You |
-| **OpenAI** | API account + key (moderation is free; embeddings need a small prepaid credit), spend limit | You |
-| **Google AI Studio** | API key on a **paid-tier** project (image generation is not free), budget alert | You |
+| **Anthropic** | Console account, API key, **prepaid** credit (~$5) + monthly spend limit | You |
+| **OpenAI** | API account + key, **prepaid** credit (~$5; moderation is free, embeddings + images are paid), usage limit | You |
 | **Cloudflare** | Turnstile widget (site key + secret) | You |
 | **Resend** (if D3 = email) | Free account, verified sender domain or test domain, SMTP credentials entered in Supabase | You |
 
@@ -488,7 +487,7 @@ Detailed issues are listed in `docs/BACKLOG.md`.
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
 | D1 | Narrative model | Sonnet 5.5 vs. Opus 5.5 | Run the A/B eval; default to Sonnet 5.5 |
-| D2 | Image model | Nano Banana 2 / 2 Lite / FLUX Kontext Pro / gpt-image-2 low | Decide with spike S1 |
+| D2 | Image model | ~~Nano Banana 2 / FLUX Kontext Pro~~ / gpt-image-2 | **Decided (2026-12-16): `gpt-image-2`.** Only Anthropic + OpenAI, both prepaid, so a bug can never spend more than the loaded credit. S1 only validates quality settings. Swappable via the image adapter. |
 | D3 | Sign-up method | Email+password (needs custom SMTP) / OAuth only / both | Google OAuth + email via Resend |
 | D4 | Sock-puppet hardening | Email confirm only / + account age ≥ 1 h / + phone | Email confirm + Turnstile; add account age if abused |
 | D5 | Round with zero accepted ideas | Extend 24 h / AI continues autonomously / pause the comic | Extend once, then AI continues ("the story takes its own turn") |
