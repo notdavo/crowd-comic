@@ -50,7 +50,10 @@ try {
   console.log(`✓ ${MILESTONES.length} milestones`);
 
   // 3. Issues (in order, so dependencies already have numbers)
-  const existing = DRY ? [] : gh(["issue", "list", "-R", REPO, "--state", "all", "--limit", "1000", "--json", "number,title,url,state"], { json: true });
+  const existing = DRY ? [] : gh(["issue", "list", "-R", REPO, "--state", "all", "--limit", "1000", "--json", "number,title,url,state,body"], { json: true });
+  // Match by the backlog-key marker in the body (stable across title changes); oldest issue wins.
+  const keyOf = (e) => e.body?.match(/backlog key: `([^`]+)`/)?.[1];
+  const byKey = (key) => existing.filter((e) => keyOf(e) === key).sort((a, b) => a.number - b.number)[0];
   const map = {}; // key -> {number, url}
   let n = 1000;
   // topological order: dependencies first, otherwise keep backlog order
@@ -63,7 +66,7 @@ try {
   };
   ITEMS.forEach(visit);
   for (const item of ordered) {
-    const found = existing.find((e) => e.title === item.title);
+    const found = byKey(item.key) ?? existing.find((e) => e.title === item.title);
     const deps = (item.deps ?? []).map((d) => {
       if (!map[d]) throw new Error(`${item.key}: dependency ${d} not created yet (order backlog.mjs)`);
       return `#${map[d].number}`;
@@ -74,8 +77,8 @@ try {
     writeFileSync(file, body);
     if (found) {
       map[item.key] = { number: found.number, url: found.url };
-      if (found.state === "OPEN") { // sync body, labels, milestone
-        const argv = ["issue", "edit", String(found.number), "-R", REPO, "--body-file", file];
+      if (found.state === "OPEN") { // sync title, body, labels, milestone
+        const argv = ["issue", "edit", String(found.number), "-R", REPO, "--title", item.title, "--body-file", file];
         for (const l of item.labels) argv.push("--add-label", l);
         argv.push(...(item.milestone ? ["--milestone", item.milestone] : ["--remove-milestone"]));
         gh(argv);

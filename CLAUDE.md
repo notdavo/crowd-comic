@@ -19,12 +19,13 @@ A comic where the community submits one idea per 24 h round. AI moderates and cl
 - Frontend: Vite + React + TS + Tailwind + TanStack Query. **Reads go straight to Supabase via RLS**; writes go through FastAPI.
 - The `rounds` table is the job queue. pg_cron + pg_net call `POST /internal/tick` every 10 min, and each tick runs one idempotent step. No Celery/Redis.
 - The winner is chosen by code (unique users per cluster). Speech bubbles are rendered by the frontend, not by the image model.
-- Model routing: OpenAI omni-moderation (free) → Claude Haiku 5.5 for borderline cases. text-embedding-3-small for embeddings. Claude Sonnet 5.5 for the narrative script (vs Opus 5.5: decision D1). Panel images: decided by spike S1 (#11).
+- Model routing: OpenAI omni-moderation (free) → Claude Haiku 5.5 for borderline cases. text-embedding-3-small for embeddings. Claude Sonnet 5.5 for the narrative script (vs Opus 5.5: decision D1). Panel images: OpenAI `gpt-image-2` (D2, decided 2026-12-16; S1 #11 tunes settings). **Only two AI providers, both prepaid: Anthropic + OpenAI.** Tests/dev use fake adapters (`AI_MODE=fake`).
 - Hosting: Vercel Hobby, Supabase Free, Render Free. Budget defaults: $1/day, $8/comic.
 
 ## Status (2026-12-16)
-- Planning done; **no application code yet**. No AI accounts, Vercel or Render connection yet.
-- #5 done (branch `chore/5-supabase-setup`): Supabase project `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, us-west-2, PG 17) linked; extensions migration pushed. Data API on, auto-grant **off**, auto-RLS **on**. Owner decision: **no Docker / local stack**. Dev project `crowd-comic-dev` (ref `uejtlvtxfyzalmfofrds`, us-east-1) has the same migration; the repo stays **linked to dev**, and prod pushes need an explicit relink. Local secrets go in git-ignored `.env` (template: `.env.example`). See `docs/LOCAL_DEV.md`.
+- Planning done; **no application code yet**. No Vercel or Render connection yet.
+- #8 manual part done (2026-12-16): Anthropic + OpenAI keys in local `.env`, prepaid credit loaded, monthly limits set; free `/v1/models` check passed (Haiku/Sonnet 5.5, omni-moderation, text-embedding-3-small, gpt-image-2 available). The smoke script moves into #68.
+- #5 done (PR #83 merged): Supabase project `crowd-comic` (ref `hvcxkdnuxxjcuymnusnc`, us-west-2, PG 17) linked; extensions migration pushed. Data API on, auto-grant **off**, auto-RLS **on**. Owner decision: **no Docker / local stack**. Dev project `crowd-comic-dev` (ref `uejtlvtxfyzalmfofrds`, us-east-1) has the same migration; the repo stays **linked to dev**, and prod pushes need an explicit relink. Local secrets go in git-ignored `.env` (template: `.env.example`). See `docs/LOCAL_DEV.md`.
 - Supabase CLI v3 (`~/.local/bin/supabase.exe`): config is `supabase/config.jsonc`; commands hit the **local** stack unless `--remote` is passed; remote SQL from an agent needs `--read-only`.
-- **Next:** #8 AI accounts (manual, owner) → **#68 V0 walking skeleton** (first code). In parallel: #10 style guide → #11 image bake-off.
+- **Next:** **#68 V0 walking skeleton** (first code; includes the #8 smoke script). In parallel: #10 style guide → #11 image bake-off.
 - Slice order: #68 → #69 → #70/#71 → #72 → #73 → #74 → #75 → #76 → #77 → #78 → #79 → #80–#82 → hardening/launch (#49–#54).

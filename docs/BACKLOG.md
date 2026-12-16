@@ -11,7 +11,7 @@ _Thinnest end-to-end path: React → FastAPI → Supabase, deployed with CI, acc
 | Key | Title | Labels | Depends on |
 |---|---|---|---|
 | M0-5 | Create Supabase project and link the CLI | type:chore, area:db, area:infra, manual-setup |  |
-| M0-8 | Create AI provider accounts, API keys and provider-side spend limits | type:chore, area:ai, manual-setup |  |
+| M0-8 | Create Anthropic + OpenAI accounts, API keys and prepaid spend caps | type:chore, area:ai, manual-setup |  |
 | M0-9 | Record initial Architecture Decision Records (ADRs) | type:docs |  |
 | V0 | Slice: walking skeleton — React app → FastAPI → Supabase, deployed with CI | vertical-slice, type:feature, area:infra, area:db, area:backend, area:frontend | M0-5 |
 
@@ -21,7 +21,7 @@ _De-risk image generation, visual style, narrative prompt and scheduler. Exit: d
 
 | Key | Title | Labels | Depends on |
 |---|---|---|---|
-| S1 | Spike: image model bake-off for consistent stick-figure panels | type:spike, area:ai | M0-8, S2 |
+| S1 | Spike: validate gpt-image-2 for consistent stick-figure panels | type:spike, area:ai | M0-8, S2 |
 | S2 | Spike: define the stick-figure style guide and first comic's characters | type:spike, area:ai |  |
 | S3 | Spike: narrative script prompt + JSON schema prototype (Sonnet 5.5 vs Opus 5.5) | type:spike, area:ai | M0-8 |
 | S4 | Spike: validate pg_cron + pg_net → Render tick, and free-tier sleep behaviour | type:spike, area:infra, area:pipeline | M0-5, V0 |
