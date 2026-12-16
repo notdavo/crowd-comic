@@ -68,9 +68,14 @@ See the README quick start. Windows notes:
 
 ## Deploys
 
+Live: frontend https://crowd-comic.vercel.app · API https://crowdcomic-api.onrender.com (`/health`).
+
 - **Vercel** (frontend): project root `frontend/`, framework Vite; `frontend/vercel.json` rewrites
   every path to `index.html` (SPA). Env: `VITE_API_URL` (Render URL), `VITE_SUPABASE_URL`,
   `VITE_SUPABASE_PUBLISHABLE_KEY` (prod project).
 - **Render** (backend): Blueprint `render.yaml` at the repo root (root `backend/`, health check
   `/health`, deploys after CI passes). Secrets are entered in the Render dashboard.
 - Migrations reach prod only via the explicit relink flow above, before the backend that needs them.
+- Render needs the **Session pooler** URL (IPv4): user `postgres.<ref>`, host `aws-0-us-west-2.pooler.supabase.com` for prod.
+  The Direct connection host (`db.<ref>.supabase.co`) is IPv6-only on the free plan and won't work from Render.
+- `CORS_ORIGINS` on Render must match the Vercel production URL exactly (no trailing slash).
