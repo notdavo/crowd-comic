@@ -102,7 +102,7 @@ It returns 202 right away if no work is due. A 10-minute tick delays publishing 
 
 * `reviewing`: Haiku reviews the `needs_review` submissions in a single batched call, with the story context ("is this harmful, or ordinary fictional conflict?").
 * `clustering`: embeds the accepted ideas in one batch call, stores the vectors, clusters them in Python, and counts unique users per cluster in SQL. It then picks the winner deterministically. Ties go to the larger total cluster, then to the earliest first submission. Haiku writes a one-line label for each of the top 3 clusters, for display.
-* `scripting`: the narrative LLM produces a **structured JSON script**: 3 panels, each with characters, action, setting, camera, and bubbles (speaker, ≤15 words), plus a caption, a page summary (≤80 words) and continuity notes. The script is validated against a Pydantic schema, and the script text goes through moderation again.
+* `scripting`: the narrative LLM produces a **structured JSON script**: 3 panels, each with characters, action, setting, camera, and bubbles (speaker, ≤15 words), plus a caption, a page summary (≤80 words, **shown to readers** under the page, so it must be a plain recap with no prompt notes or hints about later pages) and continuity notes. The script is validated against a Pydantic schema, and the script text goes through moderation again.
 * `illustrating`: one image call per panel, using the style preamble, character reference images and the panel description, with **empty space at the top for bubbles**. There are at most `max_image_attempts_per_panel` attempts. Images are converted to WebP and uploaded to Storage under a deterministic path (`comic/{id}/page/{n}/panel/{k}.webp`), so a retry overwrites instead of duplicating.
 * `publishing`: a single transaction inserts the `pages` and `panels` rows, sets the round to `published`, and opens the next round, unless the page was the last one, in which case the comic becomes `completed`. `UNIQUE (comic_id, page_number)` makes a duplicate publish impossible.
 
@@ -313,7 +313,7 @@ create table pages (
   page_number   smallint not null,
   round_id      uuid references rounds(id),        -- null for page 1 (seeded)
   caption       text,
-  summary       text not null,                     -- ≤80 words, used for context
+  summary       text not null,                     -- ≤80 words: shown to readers under the page, and context for the next script
   is_published  boolean not null default false,
   published_at  timestamptz,
   unique (comic_id, page_number)                    -- ★ no duplicate pages
@@ -373,7 +373,7 @@ create table admin_audit_log (
 |---|---|---|---|
 | comics | select where status in (active, completed); columns id, slug, title, premise, status, max_pages, created_at | same | all |
 | characters | none (prompt material) | none | all |
-| pages / panels | select published pages of visible comics; pages without `summary` | same | all |
+| pages / panels | select published pages of visible comics, `summary` included (reader-facing since 2026-12-16) | same | all |
 | rounds | select id, comic_id, target_page_number, opens_at, closes_at, status of visible comics, read through the `public_rounds` view (`security_invoker`; adds `phase`: open / processing / completed) | same | all |
 | submissions | none | select **own** rows only; columns id, round_id, user_id, body, status, created_at (never body_norm, ip_hash, moderation, embedding, cluster_id) | all |
 | clusters | select for published rounds (to show "what the crowd chose") | same | all |
@@ -386,7 +386,7 @@ create table admin_audit_log (
 
 Inserts into `submissions` are **not** granted to clients. Every write goes through FastAPI.
 
-Public reads use **column-level grants** (V1, #69). Internal fields such as `story_bible`, `style_guide`, `budget_usd` and page `summary` are never readable by clients, so the frontend always names its columns (`select=*` is refused). `panels.bubbles` is `[{kind: speech|thought|caption, text, speaker?, anchor_x: 0..1}]` (`crowdcomic.comic.Bubble`). The frontend lays the bubbles out in the panel's empty top band and points each tail at `anchor_x`. Images live in the public `comic-assets` bucket under `comics/<slug>/pages/<NNN>/panel-<i>.png` and `comics/<slug>/reference-sheet.png`. Only the service role writes there.
+Public reads use **column-level grants** (V1, #69). Internal fields such as `story_bible`, `style_guide` and `budget_usd` are never readable by clients, so the frontend always names its columns (`select=*` is refused). `panels.bubbles` is `[{kind: speech|thought|caption, text, speaker?, anchor_x: 0..1}]` (`crowdcomic.comic.Bubble`). The frontend lays the bubbles out in the panel's empty top band and points each tail at `anchor_x`. Images live in the public `comic-assets` bucket under `comics/<slug>/pages/<NNN>/panel-<i>.png` and `comics/<slug>/reference-sheet.png`. Only the service role writes there.
 
 **Budget reservation (atomic):**
 
