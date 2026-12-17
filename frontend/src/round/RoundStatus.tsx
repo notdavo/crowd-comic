@@ -42,8 +42,8 @@ export function RoundStatus({ comicId, comicStatus }: { comicId: string; comicSt
         <p className="text-sm font-semibold text-stone-700">Ideas for page {n} close in</p>
         <Countdown closesAtMs={closesAtMs} offsetMs={offsetMs} onElapsed={onElapsed} />
         <p className="text-xs text-stone-600">
-          at <time dateTime={r.closes_at}>{closeTimeFormat.format(closesAtMs)}</time> your time. Then the crowd's
-          favourite idea becomes the next page.
+          at <time dateTime={r.closes_at}>{closeTimeFormat.format(closesAtMs)}</time> your time. Then the idea that the
+          most people suggested becomes the next page.
         </p>
       </section>
     )
@@ -67,7 +67,7 @@ export function RoundStatus({ comicId, comicStatus }: { comicId: string; comicSt
       <p className="text-xs text-stone-600">
         {delayed
           ? "Today's AI budget is used up; it will be drawn as soon as it resets."
-          : 'The crowd has spoken. The AI is writing and drawing it now.'}
+          : 'The ideas are in. The AI is writing and drawing the most suggested one now.'}
       </p>
     </section>
   )

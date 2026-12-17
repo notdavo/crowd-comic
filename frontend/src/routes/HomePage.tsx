@@ -40,7 +40,7 @@ export function HomePage() {
           <Link to="/">CrowdComic</Link>
         </h1>
         <p className="mt-2 text-stone-600">
-          One idea per person per day. The crowd picks the story; AI draws the page.
+          One idea per person per day. The most suggested idea becomes the next page, drawn by AI.
         </p>
       </header>
 

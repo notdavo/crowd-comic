@@ -2,7 +2,7 @@
 
 > Generated from `scripts/github/backlog.mjs`, so edit that file, not this one. Each item becomes a GitHub issue (see `scripts/github/create-issues.mjs`).
 
-**29 MVP items · 12 future items**
+**30 MVP items · 12 future items**
 
 ## V0 Walking Skeleton
 
@@ -75,12 +75,13 @@ _Security, observability, free-tier risks, evals, docs and the first public comi
 
 | Key | Title | Labels | Depends on |
 |---|---|---|---|
+| V15 | Slice: visual design of the site (owner review first) | vertical-slice, type:feature, area:design, area:frontend | V10 |
 | M5-4 | Security review and hardening pass | type:security, area:backend, area:frontend | V8, V12 |
 | M5-5 | Observability: structured logs, error tracking, failure alerts | type:chore, area:backend, area:infra | V9 |
 | M5-6 | Validate free-tier operational risks and write a runbook | type:chore, area:infra | V11 |
 | M6-1 | Evaluation harness: moderation, clustering and narrative A/B | type:feature, area:ai | V10 |
 | M6-2 | Portfolio documentation: README, architecture diagram, cost report, demo | type:docs | M6-1, V13 |
-| M6-3 | Launch the first public comic | type:chore, manual-setup | M5-4, M5-6, V11 |
+| M6-3 | Launch the first public comic | type:chore, manual-setup | M5-4, M5-6, V11, V15 |
 
 ## Future (post-MVP)
 
