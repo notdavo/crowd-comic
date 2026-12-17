@@ -48,7 +48,6 @@ _Users sign up and submit one moderated idea per round; AI spend guarded from th
 | V5 | Slice: submit one idea per round (locked for visitors) | vertical-slice, type:feature, area:db, area:backend, area:frontend | V3, V4 |
 | V6 | Slice: AI cost guard — provider router, cost ledger, budget reservations, kill switch | vertical-slice, type:feature, area:db, area:ai, area:backend, area:frontend | V0, M0-8 |
 | V7 | Slice: moderated submissions with clear feedback | vertical-slice, type:feature, area:ai, area:backend, area:db, area:frontend | V5, V6 |
-| V8 | Slice: abuse protection — Turnstile and rate limits | vertical-slice, type:feature, area:infra, area:backend, area:frontend | V7 |
 
 ## V3 AI Pipeline
 
@@ -76,6 +75,7 @@ _Security, observability, free-tier risks, evals, docs and the first public comi
 
 | Key | Title | Labels | Depends on |
 |---|---|---|---|
+| V8 | Slice: abuse protection — Turnstile and rate limits | vertical-slice, type:feature, area:infra, area:backend, area:frontend | V7 |
 | V15 | Slice: visual design of the site (owner review first) | vertical-slice, type:feature, area:design, area:frontend | V10 |
 | M5-4 | Security review and hardening pass | type:security, area:backend, area:frontend | V8, V12 |
 | M5-5 | Observability: structured logs, error tracking, failure alerts | type:chore, area:backend, area:infra | V9 |
