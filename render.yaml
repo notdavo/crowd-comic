@@ -22,6 +22,8 @@ services:
         value: fake # V0 makes no AI calls; switch to real once the budget guard (V6) ships
       - key: DATABASE_URL # prod project session pooler URL
         sync: false
+      - key: SUPABASE_URL # public: JWT issuer + JWKS for verifying sign-ins (V4)
+        value: https://hvcxkdnuxxjcuymnusnc.supabase.co
       - key: SUPABASE_SECRET_KEY
         sync: false
       - key: CORS_ORIGINS # e.g. https://crowd-comic.vercel.app

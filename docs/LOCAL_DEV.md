@@ -95,3 +95,15 @@ Live: frontend https://crowd-comic.vercel.app · API https://crowdcomic-api.onre
   keep it set to the Vercel production URL, no trailing slash.
 - Behind the Vercel proxy the client IP reaches Render in `X-Forwarded-For`. Per-IP rate limits
   (slice V2+) must read it from there, not from the socket address.
+
+## Auth (V4, #72)
+
+- The SPA signs in with Supabase Auth (email + password, confirmation required). The API verifies
+  the bearer token against `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (ES256), so the backend
+  needs `SUPABASE_URL` set (Render: `render.yaml`); without it `/api/me` returns 503.
+- **Dashboard settings (per project, owner):** Authentication → URL Configuration: Site URL
+  (`https://crowd-comic.vercel.app` on prod, `http://localhost:5173` on dev) and redirect URLs
+  `https://crowd-comic.vercel.app/**` + `http://localhost:5173/**`. Sign In / Providers → Email:
+  "Confirm email" **on**, minimum password length **8**. Before launch: custom SMTP (D3).
+- Testing without email: create a confirmed user with the Admin API (secret key,
+  `POST /auth/v1/admin/users` with `email_confirm: true`), sign in, and delete it afterwards.

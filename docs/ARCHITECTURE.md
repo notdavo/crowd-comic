@@ -493,7 +493,7 @@ Detailed issues are listed in `docs/BACKLOG.md`.
 |---|---|---|---|
 | D1 | Narrative model | Sonnet 5.5 vs. Opus 5.5 | Run the A/B eval; default to Sonnet 5.5 |
 | D2 | Image model | ~~Nano Banana 2 / FLUX Kontext Pro~~ / gpt-image-2 | **Decided (2026-12-16): `gpt-image-2`.** Only Anthropic + OpenAI, both prepaid, so a bug can never spend more than the loaded credit. S1 only validates quality settings. Swappable via the image adapter. |
-| D3 | Sign-up method | Email+password (needs custom SMTP) / OAuth only / both | Google OAuth + email via Resend |
+| D3 | Sign-up method | Email+password (needs custom SMTP) / OAuth only / both | **Decided (2026-12-16): email + password with confirmation first** (V4 #72; works on dev with the built-in SMTP). Before launch: custom SMTP (Resend free tier) in Supabase. Google OAuth is a later follow-up. The API verifies Supabase ES256 tokens against the project JWKS (`crowdcomic.auth`) and requires a confirmed, non-banned profile. |
 | D4 | Sock-puppet hardening | Email confirm only / + account age ≥ 1 h / + phone | Email confirm + Turnstile; add account age if abused |
 | D5 | Round with zero accepted ideas | Extend 24 h / AI continues autonomously / pause the comic | Extend once, then AI continues ("the story takes its own turn") |
 | D6 | Does a rejected idea consume the user's slot? | Yes / no | **No** for clear rule violations (lets users fix typos); **yes** after 3 rejections in a round |
