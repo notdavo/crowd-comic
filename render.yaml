@@ -26,6 +26,8 @@ services:
         value: https://hvcxkdnuxxjcuymnusnc.supabase.co
       - key: SUPABASE_SECRET_KEY
         sync: false
+      - key: IP_HASH_SALT # key for hashing client IPs on submissions (V5); Render generates it
+        generateValue: true
       - key: CORS_ORIGINS # e.g. https://crowd-comic.vercel.app
         sync: false
       - key: ANTHROPIC_API_KEY

@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     supabase_secret_key: SecretStr | None = None
 
+    # Key for hashing client IPs (HMAC-SHA256) before they are stored. Unset: no IP hash is kept.
+    ip_hash_salt: SecretStr | None = None
+
     # Origins allowed to call the API from a browser. Comma-separated in the environment.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
