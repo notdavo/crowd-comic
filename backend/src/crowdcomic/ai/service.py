@@ -2,23 +2,30 @@
 config/models.yaml, reserves the worst case with the budget guard, and only then calls the
 adapter. Adapters are never handed out, so there is no unguarded path to a paid call."""
 
+import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Never, cast
+from typing import Any, Never, cast
 
 import httpx
 
+from crowdcomic.ai.anthropic_text import AnthropicText
 from crowdcomic.ai.fake import FakeEmbedder, FakeImage, FakeModerator, FakeText
+from crowdcomic.ai.openai_embeddings import OpenAIEmbedder
 from crowdcomic.ai.openai_moderation import OpenAIModerator
 from crowdcomic.ai.router import ModelRouter
 from crowdcomic.ai.types import (
     Embedder,
     ImageModel,
+    ModelRefused,
     Moderation,
     Moderator,
     NotBilled,
+    OutputTruncated,
     TextModel,
+    TextResult,
     Usage,
 )
 from crowdcomic.budget.guard import BudgetGuard
@@ -52,17 +59,50 @@ class AI:
         prompt: str,
         comic_id: uuid.UUID | None = None,
         round_id: uuid.UUID | None = None,
+        schema: dict[str, Any] | None = None,
     ) -> str:
+        """Text from a text task. Raises ModelRefused / OutputTruncated (after settling the
+        usage) when the model declined or ran out of tokens."""
         r = self._router.route(task, "text")
 
-        async def call() -> tuple[str, Usage]:
+        async def call() -> tuple[TextResult, Usage]:
             res = await self._a.text.complete(
-                model=r.model, system=system, prompt=prompt, max_tokens=r.max_tokens
+                model=r.model,
+                system=system,
+                prompt=prompt,
+                max_tokens=r.max_tokens,
+                schema=schema,
+                effort=r.effort,
             )
-            return res.text, res.usage
+            return res, res.usage
 
         est = self._router.estimate_text(r, system=system, prompt=prompt)
-        return await self._guard.run(r, est, call, comic_id=comic_id, round_id=round_id)
+        res = await self._guard.run(r, est, call, comic_id=comic_id, round_id=round_id)
+        if res.stop_reason == "refusal":
+            raise ModelRefused(task)
+        if res.stop_reason == "max_tokens":
+            raise OutputTruncated(task)
+        return res.text
+
+    async def complete_json(
+        self,
+        task: str,
+        *,
+        system: str,
+        prompt: str,
+        schema: dict[str, Any],
+        comic_id: uuid.UUID | None = None,
+        round_id: uuid.UUID | None = None,
+    ) -> dict[str, Any]:
+        """A JSON object matching `schema` (structured output). The caller still validates the
+        content: the schema fixes the shape, not whether the values make sense."""
+        text = await self.complete(
+            task, system=system, prompt=prompt, schema=schema, comic_id=comic_id, round_id=round_id
+        )
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError(f"{task}: expected a JSON object")
+        return data
 
     async def embed(
         self, task: str, texts: Sequence[str], *, round_id: uuid.UUID | None = None
@@ -123,16 +163,35 @@ class _Unavailable:
 
 
 def real_adapters(settings: Settings, http: httpx.AsyncClient) -> Adapters:
-    """Real providers. V7 adds OpenAI moderation; the rest arrive with the slices that use them."""
+    """Real providers: OpenAI moderation (V7), OpenAI embeddings + Anthropic text (V9). Images
+    arrive with V10. Both keys are required, so a half-configured deploy fails at startup."""
     if settings.openai_api_key is None:
         raise ValueError("AI_MODE=real needs OPENAI_API_KEY")
-    moderator = OpenAIModerator(http, settings.openai_api_key.get_secret_value())
+    if settings.anthropic_api_key is None:
+        raise ValueError("AI_MODE=real needs ANTHROPIC_API_KEY")
+    openai_key = settings.openai_api_key.get_secret_value()
     return Adapters(
-        text=cast(TextModel, _Unavailable("text")),
-        embedder=cast(Embedder, _Unavailable("embedding")),
-        moderator=moderator,
+        text=AnthropicText(settings.anthropic_api_key.get_secret_value()),
+        embedder=OpenAIEmbedder(http, openai_key),
+        moderator=OpenAIModerator(http, openai_key),
         image=cast(ImageModel, _Unavailable("image")),
     )
+
+
+@asynccontextmanager
+async def open_adapters(settings: Settings) -> AsyncIterator[Adapters]:
+    """The adapters for AI_MODE (fakes, or real providers with their HTTP clients), closed on
+    exit. Used by the app's lifespan and the pipeline CLI."""
+    if settings.ai_mode == "fake":
+        yield fake_adapters()
+        return
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0)) as http:
+        adapters = real_adapters(settings, http)
+        try:
+            yield adapters
+        finally:
+            if isinstance(adapters.text, AnthropicText):
+                await adapters.text.aclose()
 
 
 def build_ai(

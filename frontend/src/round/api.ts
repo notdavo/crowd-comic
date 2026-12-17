@@ -34,3 +34,26 @@ export async function fetchCurrentRound(comicId: string): Promise<Round | null> 
   }
   return { id, target_page_number, opens_at, closes_at, status, phase: phase as RoundPhase }
 }
+
+/** One group of similar ideas for a closed round (rank 1 = the crowd's choice). */
+export interface CrowdGroup {
+  rank: number
+  label: string
+  unique_user_count: number
+  idea_count: number
+}
+
+/**
+ * The winner and two runner-ups for a round, best first. RLS only shows groups of rounds that are
+ * no longer open, so this is empty until the tick has grouped the ideas.
+ */
+export async function fetchCrowdChoice(roundId: string): Promise<CrowdGroup[]> {
+  const { data, error } = await getSupabase()
+    .from('clusters')
+    .select('rank, label, unique_user_count, idea_count')
+    .eq('round_id', roundId)
+    .order('rank', { ascending: true })
+    .limit(3)
+  if (error) throw new Error(error.message)
+  return data
+}

@@ -80,7 +80,9 @@ class FakeSubmissions:
         record = live[0] if live else rejected[-1] if rejected else None
         return Mine(record=record, rejections=len(rejected))
 
-    async def pending_moderation(self, limit: int) -> list[PendingIdea]:
+    async def pending_moderation(
+        self, limit: int, round_id: uuid.UUID | None = None
+    ) -> list[PendingIdea]:
         return []
 
     async def record_verdict(self, submission_id: uuid.UUID, verdict: Verdict) -> bool:
@@ -314,7 +316,9 @@ async def test_admin_runs_pending_moderation(
     pending = PendingIdea(uuid.uuid4(), ROUND, "fake-reject later")
     recorded: list[Verdict] = []
 
-    async def pending_moderation(limit: int) -> list[PendingIdea]:
+    async def pending_moderation(
+        limit: int, round_id: uuid.UUID | None = None
+    ) -> list[PendingIdea]:
         return [pending]
 
     async def record_verdict(submission_id: uuid.UUID, verdict: Verdict) -> bool:

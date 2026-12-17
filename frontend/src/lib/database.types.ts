@@ -14,6 +14,92 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_usage: {
+        Row: {
+          comic_id: string | null
+          cost_usd: number | null
+          created_at: string
+          error: string | null
+          id: number
+          images: number | null
+          input_tokens: number | null
+          latency_ms: number | null
+          model: string
+          output_tokens: number | null
+          provider: string
+          request_id: string | null
+          reserved_usd: number
+          round_id: string | null
+          settled_at: string | null
+          status: Database["public"]["Enums"]["usage_status"]
+          task: string
+          usage_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          comic_id?: string | null
+          cost_usd?: number | null
+          created_at?: string
+          error?: string | null
+          id?: never
+          images?: number | null
+          input_tokens?: number | null
+          latency_ms?: number | null
+          model: string
+          output_tokens?: number | null
+          provider: string
+          request_id?: string | null
+          reserved_usd?: number
+          round_id?: string | null
+          settled_at?: string | null
+          status?: Database["public"]["Enums"]["usage_status"]
+          task: string
+          usage_date?: string
+        }
+        Update: {
+          comic_id?: string | null
+          cost_usd?: number | null
+          created_at?: string
+          error?: string | null
+          id?: never
+          images?: number | null
+          input_tokens?: number | null
+          latency_ms?: number | null
+          model?: string
+          output_tokens?: number | null
+          provider?: string
+          request_id?: string | null
+          reserved_usd?: number
+          round_id?: string | null
+          settled_at?: string | null
+          status?: Database["public"]["Enums"]["usage_status"]
+          task?: string
+          usage_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_usage_comic_id_fkey"
+            columns: ["comic_id"]
+            isOneToOne: false
+            referencedRelation: "comics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_usage_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "public_rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_usage_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_settings: {
         Row: {
           key: string
@@ -65,6 +151,55 @@ export type Database = {
             columns: ["comic_id"]
             isOneToOne: false
             referencedRelation: "comics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clusters: {
+        Row: {
+          created_at: string
+          id: string
+          idea_count: number
+          label: string
+          rank: number
+          representative_ids: string[]
+          round_id: string
+          unique_user_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          idea_count: number
+          label: string
+          rank: number
+          representative_ids?: string[]
+          round_id: string
+          unique_user_count: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          idea_count?: number
+          label?: string
+          rank?: number
+          representative_ids?: string[]
+          round_id?: string
+          unique_user_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clusters_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "public_rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clusters_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds"
             referencedColumns: ["id"]
           },
         ]
@@ -242,8 +377,11 @@ export type Database = {
           comic_id: string
           id: string
           last_error: string | null
+          lease_id: string | null
           locked_until: string | null
+          next_attempt_at: string | null
           opens_at: string
+          resume_status: Database["public"]["Enums"]["round_status"] | null
           script: Json | null
           status: Database["public"]["Enums"]["round_status"]
           target_page_number: number
@@ -257,8 +395,11 @@ export type Database = {
           comic_id: string
           id?: string
           last_error?: string | null
+          lease_id?: string | null
           locked_until?: string | null
+          next_attempt_at?: string | null
           opens_at?: string
+          resume_status?: Database["public"]["Enums"]["round_status"] | null
           script?: Json | null
           status?: Database["public"]["Enums"]["round_status"]
           target_page_number: number
@@ -271,8 +412,11 @@ export type Database = {
           comic_id?: string
           id?: string
           last_error?: string | null
+          lease_id?: string | null
           locked_until?: string | null
+          next_attempt_at?: string | null
           opens_at?: string
+          resume_status?: Database["public"]["Enums"]["round_status"] | null
           script?: Json | null
           status?: Database["public"]["Enums"]["round_status"]
           target_page_number?: number
@@ -287,6 +431,13 @@ export type Database = {
             referencedRelation: "comics"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "rounds_winning_cluster_id_fkey"
+            columns: ["winning_cluster_id"]
+            isOneToOne: false
+            referencedRelation: "clusters"
+            referencedColumns: ["id"]
+          },
         ]
       }
       submissions: {
@@ -298,6 +449,7 @@ export type Database = {
           embedding: string | null
           id: string
           ip_hash: string | null
+          moderated_at: string | null
           moderation: Json | null
           round_id: string
           status: Database["public"]["Enums"]["submission_status"]
@@ -312,6 +464,7 @@ export type Database = {
           embedding?: string | null
           id?: string
           ip_hash?: string | null
+          moderated_at?: string | null
           moderation?: Json | null
           round_id: string
           status: Database["public"]["Enums"]["submission_status"]
@@ -325,12 +478,20 @@ export type Database = {
           embedding?: string | null
           id?: string
           ip_hash?: string | null
+          moderated_at?: string | null
           moderation?: Json | null
           round_id?: string
           status?: Database["public"]["Enums"]["submission_status"]
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "submissions_cluster_id_fkey"
+            columns: ["cluster_id"]
+            isOneToOne: false
+            referencedRelation: "clusters"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "submissions_round_id_fkey"
             columns: ["round_id"]
@@ -397,7 +558,45 @@ export type Database = {
       }
     }
     Functions: {
-      [_ in never]: never
+      ai_budget_state: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          ai_enabled: boolean
+          comic_id: string
+          comic_limit: number
+          comic_used: number
+          daily_limit: number
+          daily_used: number
+        }[]
+      }
+      release_usage: {
+        Args: { p_error?: string; p_id: number }
+        Returns: boolean
+      }
+      reserve_budget: {
+        Args: {
+          p_comic_id?: string
+          p_estimate: number
+          p_model: string
+          p_provider: string
+          p_round_id?: string
+          p_task: string
+        }
+        Returns: number
+      }
+      settle_usage: {
+        Args: {
+          p_cost: number
+          p_error?: string
+          p_id: number
+          p_images?: number
+          p_input_tokens?: number
+          p_latency_ms?: number
+          p_output_tokens?: number
+          p_request_id?: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
       comic_status: "draft" | "active" | "paused" | "completed"
@@ -414,6 +613,7 @@ export type Database = {
         | "waiting_budget"
         | "failed"
       submission_status: "accepted" | "needs_review" | "rejected"
+      usage_status: "reserved" | "settled" | "released"
       user_role: "user" | "admin"
     }
     CompositeTypes: {
@@ -557,6 +757,7 @@ export const Constants = {
         "failed",
       ],
       submission_status: ["accepted", "needs_review", "rejected"],
+      usage_status: ["reserved", "settled", "released"],
       user_role: ["user", "admin"],
     },
   },

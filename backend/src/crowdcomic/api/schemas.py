@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -70,6 +70,27 @@ class Submission(BaseModel):
     created_at: datetime
     reason: str | None = None
     attempts_left: int = Field(ge=0)
+    # After the round closes (V9): the rank of the group this idea joined (1 = the crowd's
+    # choice), or null while the ideas aren't grouped yet or if it didn't count.
+    cluster_rank: int | None = None
+
+
+class TickAccepted(BaseModel):
+    """POST /internal/tick: the work runs after the response (pg_net doesn't wait long)."""
+
+    accepted: bool
+    busy: bool = False
+
+
+class TickRun(BaseModel):
+    """What one tick did (admin run-now and the CLI)."""
+
+    closed: list[str]
+    round_id: str | None
+    step: str | None
+    outcome: str
+    status: str | None
+    detail: dict[str, Any]
 
 
 class ModerationRun(BaseModel):

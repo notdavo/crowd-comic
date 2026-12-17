@@ -9,7 +9,16 @@ from importlib.metadata import version
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from crowdcomic.ai.router import ModelRouter
@@ -19,6 +28,7 @@ from crowdcomic.api.deps import (
     CurrentUser,
     get_ai,
     get_budget_ledger,
+    get_pipeline,
     get_pool,
     get_router,
     get_settings_reader,
@@ -34,6 +44,8 @@ from crowdcomic.api.schemas import (
     PublicConfig,
     ServerTime,
     Submission,
+    TickAccepted,
+    TickRun,
 )
 from crowdcomic.budget.guard import ai_status
 from crowdcomic.budget.ledger import BudgetLedger
@@ -50,6 +62,7 @@ from crowdcomic.db.users import UserRecord, UserRepo
 from crowdcomic.ideas import IdeaRejected, clean_idea
 from crowdcomic.moderation.policy import reason_text
 from crowdcomic.moderation.service import moderate_idea, moderate_pending
+from crowdcomic.pipeline.tick import Pipeline
 from crowdcomic.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -191,6 +204,7 @@ def _submission(rec: SubmissionRecord, rejections: int) -> Submission:
         created_at=rec.created_at,
         reason=reason_text(rec.reason) if rec.status == "rejected" else None,
         attempts_left=max(0, MAX_REJECTIONS_PER_ROUND - rejections),
+        cluster_rank=rec.cluster_rank,
     )
 
 
@@ -322,3 +336,70 @@ async def run_pending_moderation(
         raise _db_unavailable("pending moderation failed", exc) from exc
     log.info("pending moderation", extra={"admin": str(admin.id), **asdict(run)})
     return ModerationRun(**asdict(run))
+
+
+# --- Pipeline tick (V9, #77) ----------------------------------------------------------------------
+
+
+def _tick_lock(request: Request) -> asyncio.Lock:
+    lock: asyncio.Lock | None = getattr(request.app.state, "tick_lock", None)
+    if lock is None:
+        lock = request.app.state.tick_lock = asyncio.Lock()
+    return lock
+
+
+async def _tick_in_background(pipeline: Pipeline, lock: asyncio.Lock) -> None:
+    async with lock:
+        try:
+            await pipeline.tick()
+        except Exception:  # logged; the next tick tries again
+            log.exception("background tick failed")
+
+
+@router.post(
+    "/internal/tick",
+    tags=["ops"],
+    status_code=status.HTTP_202_ACCEPTED,
+    include_in_schema=False,
+    responses={401: {}, 404: {}},
+)
+async def internal_tick(
+    request: Request,
+    background: BackgroundTasks,
+    pipeline: Annotated[Pipeline, Depends(get_pipeline)],
+    x_tick_secret: Annotated[str | None, Header()] = None,
+) -> TickAccepted:
+    """Called by pg_cron every 10 minutes with the shared secret. Answers at once; one pipeline
+    step runs after the response. 404 while no secret is configured."""
+    settings: Settings = request.app.state.settings
+    if settings.tick_secret is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    expected = settings.tick_secret.get_secret_value().encode()
+    if not x_tick_secret or not hmac.compare_digest(x_tick_secret.encode(), expected):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "bad tick secret")
+    lock = _tick_lock(request)
+    if lock.locked():  # the previous tick is still running: skip, the next one comes soon
+        return TickAccepted(accepted=False, busy=True)
+    background.add_task(_tick_in_background, pipeline, lock)
+    return TickAccepted(accepted=True)
+
+
+@router.post("/api/admin/tick", tags=["admin"], responses={409: {}, 503: {}})
+async def admin_tick(
+    admin: AdminUser,
+    request: Request,
+    pipeline: Annotated[Pipeline, Depends(get_pipeline)],
+    round_id: uuid.UUID | None = None,
+) -> TickRun:
+    """Run one tick now and wait for it ("run now" for demos). `round_id` limits it to one round.
+    Paid AI calls inside still go through the budget guard."""
+    lock = _tick_lock(request)
+    if lock.locked():
+        raise HTTPException(status.HTTP_409_CONFLICT, "a tick is already running")
+    async with lock:
+        try:
+            report = await pipeline.tick(only_round=round_id)
+        except (PoolTimeout, psycopg.Error) as exc:
+            raise _db_unavailable("admin tick failed", exc) from exc
+    log.info("admin tick", extra={"admin": str(admin.id), "tick": report.as_dict()})
+    return TickRun(**report.as_dict())

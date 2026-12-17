@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # Key for hashing client IPs (HMAC-SHA256) before they are stored. Unset: no IP hash is kept.
     ip_hash_salt: SecretStr | None = None
 
+    # Shared secret pg_cron sends to POST /internal/tick (header X-Tick-Secret). Unset: the
+    # endpoint answers 404, so nothing outside the backend can start pipeline work.
+    tick_secret: SecretStr | None = None
+
     # Origins allowed to call the API from a browser. Comma-separated in the environment.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 

@@ -3,9 +3,12 @@ budget guard and ledger are exercised exactly as with real providers."""
 
 import hashlib
 import io
+import json
+import re
 import struct
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from crowdcomic.ai.router import tokens_upper_bound
 from crowdcomic.ai.types import (
@@ -22,30 +25,100 @@ FAKE_EMBED_DIM = 1536
 # a clear violation (rejected) and a borderline score (needs_review).
 FAKE_REJECT_WORDS = ("fake-flag", "fake-reject")
 FAKE_REVIEW_WORDS = ("fake-review",)
+# The fake borderline reviewer (V9) turns these down; everything else in review passes.
+FAKE_HARM_WORDS = ("fake-harm", *FAKE_REJECT_WORDS)
+
+# Prompt shapes the pipeline uses (crowdcomic.pipeline.review / labels): one idea per line as
+# "[n] text", and groups introduced by "Group n:".
+_IDEA_LINE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
+_GROUP = re.compile(r"^Group (\d+):\s*$", re.MULTILINE)
 
 
 def _digest(text: str) -> bytes:
     return hashlib.sha256(text.encode()).digest()
 
 
+def _fake_review(prompt: str) -> dict[str, Any]:
+    verdicts = []
+    for n, text in _IDEA_LINE.findall(prompt):
+        harmful = any(w in text.lower() for w in FAKE_HARM_WORDS)
+        verdicts.append(
+            {
+                "idea": int(n),
+                "decision": "reject" if harmful else "accept",
+                "reason": "other" if harmful else "none",
+            }
+        )
+    return {"verdicts": verdicts}
+
+
+def _fake_labels(prompt: str) -> dict[str, Any]:
+    labels = []
+    marks = list(_GROUP.finditer(prompt))
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(prompt)
+        lines = prompt[m.end() : end].splitlines()
+        first = next((ln[2:] for ln in lines if ln.startswith("- ")), "")
+        words = " ".join(first.split()[:6]) or "an idea"
+        labels.append({"group": int(m.group(1)), "label": f"Fake label: {words}"})
+    return {"labels": labels}
+
+
+# Structured answers by schema title, so the pipeline's parsing runs for real at $0.
+FAKE_RESPONDERS: dict[str, Callable[[str], dict[str, Any]]] = {
+    "borderline_review": _fake_review,
+    "cluster_labels": _fake_labels,
+}
+
+
 class FakeText:
     async def complete(
-        self, *, model: str, system: str, prompt: str, max_tokens: int
+        self,
+        *,
+        model: str,
+        system: str,
+        prompt: str,
+        max_tokens: int,
+        schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> TextResult:
-        text = f"[fake {model}] {prompt[:200]}"
+        responder = FAKE_RESPONDERS.get(str((schema or {}).get("title", "")))
+        if schema is not None and responder is not None:
+            text = json.dumps(responder(prompt))
+        else:
+            text = f"[fake {model}] {prompt[:200]}"
         out = min(max_tokens, tokens_upper_bound([text]))
         usage = Usage(input_tokens=tokens_upper_bound([system, prompt]) // 2, output_tokens=out)
         return TextResult(text=text, usage=usage)
 
 
+_WORD = re.compile(r"[a-z0-9]+")
+# Too common to say anything about an idea: left out so unrelated ideas stay far apart.
+_STOP = frozenset(
+    "a an and are at be but by for from has he her his in is it its of on or she so that the "
+    "their them then they this to was with".split()
+)
+
+
+def _bag_of_words(text: str) -> list[float]:
+    """A crude, deterministic 'meaning': each word lights up one hashed dimension. Ideas that
+    share words come out similar, so fake clustering groups them like real embeddings would."""
+    vec = [0.0] * FAKE_EMBED_DIM
+    for word in _WORD.findall(text.lower()):
+        if word in _STOP:
+            continue
+        d = _digest(word)
+        vec[int.from_bytes(d[:4], "big") % FAKE_EMBED_DIM] += 1.0
+    norm = sum(x * x for x in vec) ** 0.5
+    if norm == 0:  # no content words: a fixed, unique-ish direction
+        vec[int.from_bytes(_digest(text)[:4], "big") % FAKE_EMBED_DIM] = 1.0
+        return vec
+    return [x / norm for x in vec]
+
+
 class FakeEmbedder:
     async def embed(self, *, model: str, texts: Sequence[str]) -> EmbedResult:
-        vectors = []
-        for t in texts:
-            seed = _digest(t)
-            raw = [(seed[i % 32] - 127.5) / 127.5 for i in range(FAKE_EMBED_DIM)]
-            norm = sum(x * x for x in raw) ** 0.5 or 1.0
-            vectors.append([x / norm for x in raw])
+        vectors = [_bag_of_words(t) for t in texts]
         return EmbedResult(vectors=vectors, usage=Usage(input_tokens=tokens_upper_bound(texts)))
 
 

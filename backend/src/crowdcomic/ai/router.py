@@ -36,6 +36,7 @@ class Route:
     max_tokens: int = 0
     size: str = ""
     quality: str = ""
+    effort: str | None = None  # text tasks: thinking depth (low | medium | high); None = default
 
 
 class UnknownTask(KeyError):
@@ -90,6 +91,7 @@ class ModelRouter:
                 max_tokens=max_tokens,
                 size=str(spec.get("size", "")),
                 quality=str(spec.get("quality", "")),
+                effort=str(spec["effort"]) if spec.get("effort") else None,
             )
         return cls(routes)
 

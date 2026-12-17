@@ -228,14 +228,14 @@ async def test_real_mode_without_an_adapter_is_released_not_billed() -> None:
     from crowdcomic.ai.service import build_ai, real_adapters
     from tests.conftest import make_settings
 
-    settings = make_settings(ai_mode="real", openai_api_key="sk-test")
+    settings = make_settings(ai_mode="real", openai_api_key="sk-test", anthropic_api_key="k")
     async with httpx.AsyncClient() as http:
         adapters = real_adapters(settings, http)
     ledger, r = FakeLedger(), ModelRouter.load()
     ai = build_ai(settings, ledger, r, adapters)
-    with pytest.raises(NotBilled):
-        await ai.complete("cluster_label", system="", prompt="x")
-    assert ledger.reserved[0]["provider"] == "anthropic"
+    with pytest.raises(NotBilled):  # images arrive with V10
+        await ai.image("panel_image", "x")
+    assert ledger.reserved[0]["provider"] == "openai"
     assert ledger.reserved[0]["estimate_usd"] > 0  # real mode reserves real money
     assert 1 in ledger.released and ledger.settled == {}
 
@@ -248,3 +248,5 @@ def test_real_mode_needs_the_openai_key() -> None:
 
     with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         real_adapters(make_settings(ai_mode="real"), httpx.AsyncClient())
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+        real_adapters(make_settings(ai_mode="real", openai_api_key="sk"), httpx.AsyncClient())
