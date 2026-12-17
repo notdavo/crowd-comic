@@ -64,7 +64,13 @@ def get_ai(
 
 def get_pipeline(request: Request, ai: Annotated[AI, Depends(get_ai)]) -> Pipeline:
     pool = _require_pool(request)
-    return Pipeline(PgPipeline(pool), PgSubmissions(pool), ai, PgAppSettings(pool))
+    return Pipeline(
+        PgPipeline(pool),
+        PgSubmissions(pool),
+        ai,
+        PgAppSettings(pool),
+        getattr(request.app.state, "assets", None),
+    )
 
 
 def get_verifier(request: Request) -> TokenVerifier:

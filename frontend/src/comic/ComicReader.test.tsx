@@ -13,9 +13,10 @@ vi.mock('./api', () => ({
   fetchPage: vi.fn(),
   fetchPageIndex: vi.fn(),
 }))
-// The round banner has its own tests (src/round); here the comic has no round yet.
-vi.mock('../round/api', () => ({ fetchCurrentRound: async () => null }))
+// The round banner has its own tests (src/round); here the comic has no round unless a test says so.
+vi.mock('../round/api', () => ({ fetchCurrentRound: vi.fn(), fetchCrowdChoice: vi.fn() }))
 const api = vi.mocked(await import('./api'))
+const roundApi = vi.mocked(await import('../round/api'))
 const COMIC: Comic = {
   id: 'c1',
   slug: 'signal-lost',
@@ -31,6 +32,7 @@ const PAGE: Page = {
   caption: 'The broadcast',
   summary: 'Mia hears a voice; Bolt falls from the sky.',
   published_at: '2026-12-16T00:00:00Z',
+  round_id: null,
   panels: [1, 2, 3].map((n) => ({
     id: `panel-${n}`,
     panel_index: n,
@@ -78,13 +80,60 @@ function renderReader(path = '/') {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return router
+  return Object.assign(router, { qc })
 }
 
 describe('ComicReader', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     api.fetchPageIndex.mockResolvedValue([INDEX[0]])
+    roundApi.fetchCurrentRound.mockResolvedValue(null)
+  })
+
+  it('says which crowd choice a page was made from', async () => {
+    api.fetchCurrentComic.mockResolvedValue(COMIC)
+    api.fetchPage.mockResolvedValue({ ...pageN(2), round_id: 'r2' })
+    roundApi.fetchCrowdChoice.mockResolvedValue([
+      { rank: 1, label: 'Bolt finds a secret door', unique_user_count: 4, idea_count: 5 },
+    ])
+    renderReader()
+    const origin = await screen.findByTestId('page-origin')
+    expect(origin).toHaveTextContent('The crowd chose: Bolt finds a secret door · 4 people suggested it')
+    expect(roundApi.fetchCrowdChoice).toHaveBeenCalledWith('r2')
+  })
+
+  it('hand-written pages have no crowd choice', async () => {
+    api.fetchCurrentComic.mockResolvedValue(COMIC)
+    api.fetchPage.mockResolvedValue(PAGE)
+    renderReader()
+    await screen.findByTestId('comic-page')
+    expect(screen.queryByTestId('page-origin')).not.toBeInTheDocument()
+    expect(roundApi.fetchCrowdChoice).not.toHaveBeenCalled()
+  })
+
+  it('shows the new page without a reload once its round is published', async () => {
+    const round = (id: string, n: number, phase: 'open' | 'processing', status: string) => ({
+      id,
+      target_page_number: n,
+      opens_at: '2026-12-16T18:00:00Z',
+      closes_at: '2099-12-17T18:00:00Z',
+      status,
+      phase,
+    })
+    api.fetchCurrentComic.mockResolvedValue(COMIC)
+    api.fetchPage.mockResolvedValue(PAGE)
+    roundApi.fetchCrowdChoice.mockResolvedValue([])
+    roundApi.fetchCurrentRound.mockResolvedValue(round('r2', 2, 'processing', 'illustrating'))
+    const { qc } = renderReader()
+    expect(await screen.findByText('Drawing the next page…')).toBeInTheDocument()
+    expect(screen.getByTestId('page-label')).toHaveTextContent('Page 1 of 10')
+
+    // The tick publishes page 2 and opens the round for page 3; the reader's next poll sees it.
+    api.fetchPage.mockResolvedValue({ ...pageN(2), round_id: 'r2' })
+    roundApi.fetchCurrentRound.mockResolvedValue(round('r3', 3, 'open', 'open'))
+    await act(() => qc.invalidateQueries({ queryKey: ['round', 'c1'] }))
+    expect(await screen.findByText(/Page 2 of 10/)).toBeInTheDocument()
+    expect(screen.queryByText('Drawing the next page…')).not.toBeInTheDocument()
   })
 
   it('shows the latest page: three panels with alt text and bubbles', async () => {

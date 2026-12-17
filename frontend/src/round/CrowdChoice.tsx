@@ -64,3 +64,16 @@ export function CrowdChoice({ comicId }: { comicId: string }) {
     </section>
   )
 }
+
+/** Under a published page: the crowd's choice that it was made from. */
+export function PageOrigin({ roundId }: { roundId: string }) {
+  const choice = useCrowdChoice(roundId, 'published')
+  const winner = choice.data?.[0]
+  if (!winner) return null
+  return (
+    <p className="text-sm text-stone-700" data-testid="page-origin">
+      <span className="font-semibold">The crowd chose:</span> {winner.label}{' '}
+      <span className="text-stone-500">· {people(winner.unique_user_count)} suggested it</span>
+    </p>
+  )
+}

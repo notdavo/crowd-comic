@@ -45,8 +45,9 @@ class ModerationResult:
 
 @dataclass(frozen=True)
 class ImageResult:
-    png: bytes
+    data: bytes
     usage: Usage
+    mime: str = "image/png"  # image/png | image/webp | image/jpeg
 
 
 class NotBilled(Exception):

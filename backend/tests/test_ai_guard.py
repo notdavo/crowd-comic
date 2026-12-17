@@ -152,7 +152,7 @@ async def test_ai_facade_goes_through_the_guard_with_fakes() -> None:
     assert text.startswith("[fake claude-sonnet-5-5]")
     assert len(vecs) == 2 and len(vecs[0]) == 1536
     assert [m.flagged for m in mods] == [False, True]
-    assert png.startswith(b"\x89PNG")
+    assert png.data.startswith(b"\x89PNG") and png.mime == "image/png"
     assert [c["task"] for c in ledger.reserved] == [
         "narrative_script",
         "embedding",
@@ -222,22 +222,17 @@ async def test_fake_mode_logs_every_call_at_zero_dollars() -> None:
         await ai.moderate("moderation", ["x"])
 
 
-async def test_real_mode_without_an_adapter_is_released_not_billed() -> None:
+async def test_real_mode_builds_every_real_adapter() -> None:
     import httpx
 
-    from crowdcomic.ai.service import build_ai, real_adapters
+    from crowdcomic.ai.openai_image import OpenAIImage
+    from crowdcomic.ai.service import real_adapters
     from tests.conftest import make_settings
 
     settings = make_settings(ai_mode="real", openai_api_key="sk-test", anthropic_api_key="k")
     async with httpx.AsyncClient() as http:
         adapters = real_adapters(settings, http)
-    ledger, r = FakeLedger(), ModelRouter.load()
-    ai = build_ai(settings, ledger, r, adapters)
-    with pytest.raises(NotBilled):  # images arrive with V10
-        await ai.image("panel_image", "x")
-    assert ledger.reserved[0]["provider"] == "openai"
-    assert ledger.reserved[0]["estimate_usd"] > 0  # real mode reserves real money
-    assert 1 in ledger.released and ledger.settled == {}
+    assert isinstance(adapters.image, OpenAIImage)
 
 
 def test_real_mode_needs_the_openai_key() -> None:

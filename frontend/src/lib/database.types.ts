@@ -381,8 +381,10 @@ export type Database = {
           locked_until: string | null
           next_attempt_at: string | null
           opens_at: string
+          panel_art: NonNullable<Json>
           resume_status: Database["public"]["Enums"]["round_status"] | null
           script: Json | null
+          script_attempts: number
           status: Database["public"]["Enums"]["round_status"]
           target_page_number: number
           updated_at: string
@@ -399,8 +401,10 @@ export type Database = {
           locked_until?: string | null
           next_attempt_at?: string | null
           opens_at?: string
+          panel_art?: NonNullable<Json>
           resume_status?: Database["public"]["Enums"]["round_status"] | null
           script?: Json | null
+          script_attempts?: number
           status?: Database["public"]["Enums"]["round_status"]
           target_page_number: number
           updated_at?: string
@@ -416,8 +420,10 @@ export type Database = {
           locked_until?: string | null
           next_attempt_at?: string | null
           opens_at?: string
+          panel_art?: NonNullable<Json>
           resume_status?: Database["public"]["Enums"]["round_status"] | null
           script?: Json | null
+          script_attempts?: number
           status?: Database["public"]["Enums"]["round_status"]
           target_page_number?: number
           updated_at?: string

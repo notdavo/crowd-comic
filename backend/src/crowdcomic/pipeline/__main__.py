@@ -4,8 +4,8 @@
     uv run python -m crowdcomic.pipeline run ROUND_ID [--close-now]
     uv run python -m crowdcomic.pipeline status ROUND_ID
 
-`run` repeats ticks for one round until it has nothing left to do (in V9 that is `scripting`,
-`no_ideas`, `waiting_budget` or a backoff). `--close-now` ends the round's idea collection first.
+`run` repeats ticks for one round until it has nothing left to do (`published`, `no_ideas`,
+`waiting_budget`, `failed` or a backoff). `--close-now` ends the round's idea collection first.
 AI_MODE from the environment decides fake ($0) or real (paid, budget-guarded) calls. Point it at
 prod with `uv run --env-file .env.prod python -m crowdcomic.pipeline ...`."""
 
@@ -15,6 +15,8 @@ import json
 import sys
 import uuid
 from typing import Any
+
+import httpx
 
 from crowdcomic.ai.router import ModelRouter
 from crowdcomic.ai.service import build_ai, open_adapters
@@ -26,8 +28,9 @@ from crowdcomic.logging_setup import configure_logging
 from crowdcomic.pipeline.store import PgPipeline
 from crowdcomic.pipeline.tick import Pipeline
 from crowdcomic.settings import Settings
+from crowdcomic.storage import asset_store
 
-MAX_RUN_TICKS = 10
+MAX_RUN_TICKS = 12
 
 
 def _print(obj: Any) -> None:
@@ -43,10 +46,16 @@ async def _main(args: argparse.Namespace) -> int:
     pool = await open_pool(settings.database_url.get_secret_value())
     try:
         await pool.wait(timeout=15)
-        async with open_adapters(settings) as adapters:
+        secret = settings.supabase_secret_key
+        async with open_adapters(settings) as adapters, httpx.AsyncClient(timeout=60) as http:
             router = ModelRouter.load()
             ai = build_ai(settings, PgBudgetLedger(pool), router, adapters)
-            pipeline = Pipeline(PgPipeline(pool), PgSubmissions(pool), ai, PgAppSettings(pool))
+            assets = asset_store(
+                settings.supabase_url, secret.get_secret_value() if secret else None, http
+            )
+            pipeline = Pipeline(
+                PgPipeline(pool), PgSubmissions(pool), ai, PgAppSettings(pool), assets
+            )
             round_id = uuid.UUID(args.round) if getattr(args, "round", None) else None
 
             if args.cmd == "status":
@@ -56,7 +65,8 @@ async def _main(args: argparse.Namespace) -> int:
                                   (select count(*) from public.submissions s
                                     where s.round_id = r.id) as ideas,
                                   (select count(*) from public.clusters c
-                                    where c.round_id = r.id) as clusters
+                                    where c.round_id = r.id) as clusters,
+                                  script_attempts, panel_art
                              from public.rounds r where id = %s""",
                         (round_id,),
                     )
@@ -65,7 +75,8 @@ async def _main(args: argparse.Namespace) -> int:
                     print("round not found", file=sys.stderr)
                     return 1
                 keys = ["status", "attempts", "last_error", "closes_at", "next_attempt_at"]
-                _print(dict(zip([*keys, "ideas", "clusters"], row, strict=True)))
+                extra = ["ideas", "clusters", "script_attempts", "panel_art"]
+                _print(dict(zip([*keys, *extra], row, strict=True)))
                 return 0
 
             if args.cmd == "tick":

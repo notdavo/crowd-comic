@@ -7,22 +7,23 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Never, cast
+from typing import Any
 
 import httpx
 
 from crowdcomic.ai.anthropic_text import AnthropicText
 from crowdcomic.ai.fake import FakeEmbedder, FakeImage, FakeModerator, FakeText
 from crowdcomic.ai.openai_embeddings import OpenAIEmbedder
+from crowdcomic.ai.openai_image import OpenAIImage
 from crowdcomic.ai.openai_moderation import OpenAIModerator
 from crowdcomic.ai.router import ModelRouter
 from crowdcomic.ai.types import (
     Embedder,
     ImageModel,
+    ImageResult,
     ModelRefused,
     Moderation,
     Moderator,
-    NotBilled,
     OutputTruncated,
     TextModel,
     TextResult,
@@ -136,35 +137,23 @@ class AI:
         references: Sequence[bytes] = (),
         comic_id: uuid.UUID | None = None,
         round_id: uuid.UUID | None = None,
-    ) -> bytes:
+    ) -> ImageResult:
+        """One image, at the size fixed by the task's config."""
         r = self._router.route(task, "image")
 
-        async def call() -> tuple[bytes, Usage]:
+        async def call() -> tuple[ImageResult, Usage]:
             res = await self._a.image.generate(
                 model=r.model, prompt=prompt, size=r.size, quality=r.quality, references=references
             )
-            return res.png, res.usage
+            return res, res.usage
 
         est = self._router.estimate_image(r)
         return await self._guard.run(r, est, call, comic_id=comic_id, round_id=round_id)
 
 
-class _Unavailable:
-    """Stands in for a provider whose real adapter isn't built yet (AI_MODE=real). Refuses before
-    any request, so the guard releases the reservation and nothing is billed."""
-
-    def __init__(self, kind: str) -> None:
-        self._kind = kind
-
-    async def _refuse(self, **_: object) -> Never:
-        raise NotBilled(f"no real {self._kind} adapter yet")
-
-    complete = embed = moderate = generate = _refuse
-
-
 def real_adapters(settings: Settings, http: httpx.AsyncClient) -> Adapters:
-    """Real providers: OpenAI moderation (V7), OpenAI embeddings + Anthropic text (V9). Images
-    arrive with V10. Both keys are required, so a half-configured deploy fails at startup."""
+    """Real providers: OpenAI moderation (V7), OpenAI embeddings + Anthropic text (V9), OpenAI
+    images (V10). Both keys are required, so a half-configured deploy fails at startup."""
     if settings.openai_api_key is None:
         raise ValueError("AI_MODE=real needs OPENAI_API_KEY")
     if settings.anthropic_api_key is None:
@@ -174,7 +163,7 @@ def real_adapters(settings: Settings, http: httpx.AsyncClient) -> Adapters:
         text=AnthropicText(settings.anthropic_api_key.get_secret_value()),
         embedder=OpenAIEmbedder(http, openai_key),
         moderator=OpenAIModerator(http, openai_key),
-        image=cast(ImageModel, _Unavailable("image")),
+        image=OpenAIImage(http, openai_key),
     )
 
 
