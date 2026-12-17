@@ -43,9 +43,14 @@ One Google Cloud project and **one** OAuth client serve both Supabase projects.
    - `.../auth/userinfo.profile`
 
    → **Update** → **Save**. These are non-sensitive scopes, so Google requires no review.
-6. **Branding** (left menu), optional for now. Don't upload a logo: a logo makes Google require
-   brand verification. Leave home page, privacy policy and authorized domains empty until there's
-   a domain.
+6. **Branding** (left menu). Google requires it before publishing:
+   - App name `CrowdComic`, user support email and developer contact email = your Gmail
+   - **No logo:** a logo makes Google require brand verification
+   - Application home page `https://crowd-comic.vercel.app`, privacy policy
+     `https://crowd-comic.vercel.app/privacy` (the app's `/privacy` page), terms of service empty
+   - Authorized domains: `crowd-comic.vercel.app`, `hvcxkdnuxxjcuymnusnc.supabase.co`,
+     `uejtlvtxfyzalmfofrds.supabase.co` (shared-hosting subdomains, so no ownership proof needed)
+   - **Save**
 7. **Audience** (left menu) → Publishing status **Testing** → **Publish app** → Confirm.
    It should now read **In production**. If you stay in Testing, only listed test users can
    sign in, and their tokens expire after 7 days.
@@ -143,8 +148,7 @@ On **prod** (https://crowd-comic.vercel.app/signin):
 2. Sign out. Sign in again with the same email + password → works.
 3. Delete that test user afterwards: **Authentication → Users → … → Delete user**.
 
-The Google button doesn't exist yet. Claude builds it in the "Continue with Google" slice once
-you confirm A–C are done, and checks Google sign-in end to end then.
+The Google button is live since #100 (V4G): try "Continue with Google" on the same page too.
 
 ---
 
