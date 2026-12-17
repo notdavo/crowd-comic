@@ -6,7 +6,9 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
+from crowdcomic.ai.router import ModelRouter
 from crowdcomic.auth import InvalidToken, JwksUnavailable, TokenVerifier
+from crowdcomic.budget.ledger import BudgetLedger, PgBudgetLedger
 from crowdcomic.db.app_settings import PgAppSettings, SettingsReader
 from crowdcomic.db.submissions import PgSubmissions, SubmissionRepo
 from crowdcomic.db.users import PgUsers, UserRecord, UserRepo
@@ -36,6 +38,15 @@ def get_user_repo(request: Request) -> UserRepo:
 
 def get_submission_repo(request: Request) -> SubmissionRepo:
     return PgSubmissions(_require_pool(request))
+
+
+def get_budget_ledger(request: Request) -> BudgetLedger:
+    return PgBudgetLedger(_require_pool(request))
+
+
+def get_router(request: Request) -> ModelRouter:
+    router: ModelRouter = request.app.state.router
+    return router
 
 
 def get_verifier(request: Request) -> TokenVerifier:

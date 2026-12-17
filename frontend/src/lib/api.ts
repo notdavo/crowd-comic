@@ -7,8 +7,12 @@ export interface Health {
   version: string
 }
 
+/** Whether new pages are being made right now (V6). Reading works in every state. */
+export type AiStatus = 'ok' | 'paused' | 'budget_exhausted'
+
 export interface PublicConfig {
   max_idea_chars: number
+  ai_status: AiStatus
 }
 
 export interface ServerTime {

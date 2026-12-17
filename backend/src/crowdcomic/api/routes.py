@@ -11,9 +11,12 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
+from crowdcomic.ai.router import ModelRouter
 from crowdcomic.api.deps import (
     CurrentUser,
+    get_budget_ledger,
     get_pool,
+    get_router,
     get_settings_reader,
     get_submission_repo,
     get_user_repo,
@@ -27,6 +30,8 @@ from crowdcomic.api.schemas import (
     ServerTime,
     Submission,
 )
+from crowdcomic.budget.guard import ai_status
+from crowdcomic.budget.ledger import BudgetLedger
 from crowdcomic.db.app_settings import SettingsReader
 from crowdcomic.db.submissions import SubmissionRecord, SubmissionRepo, SubmitError
 from crowdcomic.db.users import UserRecord, UserRepo
@@ -67,9 +72,12 @@ async def health(
 @router.get("/api/config", tags=["public"])
 async def public_config(
     reader: Annotated[SettingsReader, Depends(get_settings_reader)],
+    ledger: Annotated[BudgetLedger, Depends(get_budget_ledger)],
+    models: Annotated[ModelRouter, Depends(get_router)],
 ) -> PublicConfig:
     try:
         values = await reader.get_many(PUBLIC_KEYS)
+        state = await ledger.state()
     except (PoolTimeout, psycopg.Error) as exc:
         log.warning("config read failed", extra={"error": type(exc).__name__})
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database unavailable") from exc
@@ -77,7 +85,9 @@ async def public_config(
     if missing:
         log.error("app_settings missing keys", extra={"missing": missing})
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "settings incomplete")
-    return PublicConfig.model_validate(values)
+    return PublicConfig.model_validate(
+        values | {"ai_status": ai_status(state, models.largest_step_estimate())}
+    )
 
 
 @router.get("/api/time", tags=["public"])

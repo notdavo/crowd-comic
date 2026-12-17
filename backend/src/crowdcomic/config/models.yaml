@@ -1,0 +1,51 @@
+# Task router + pricing for every AI call (V6, #74). docs/ARCHITECTURE.md §4.
+# The budget guard reserves each call's worst-case cost from these numbers before calling, so keep
+# prices at or above the real ones. Prices are USD; re-check them before switching AI_MODE=real.
+#
+# kind: text | embedding | moderation | image
+# text: max_tokens caps the output (and the reservation). image: size/quality are fixed per task.
+
+tasks:
+  moderation:
+    kind: moderation
+    provider: openai
+    model: omni-moderation-latest
+  borderline_review:
+    kind: text
+    provider: anthropic
+    model: claude-haiku-5-5
+    max_tokens: 1024
+  embedding:
+    kind: embedding
+    provider: openai
+    model: text-embedding-3-small
+  cluster_label:
+    kind: text
+    provider: anthropic
+    model: claude-haiku-5-5
+    max_tokens: 200
+  narrative_script:
+    kind: text
+    provider: anthropic
+    model: claude-sonnet-5-5          # D1: Sonnet vs Opus, decided by the eval
+    max_tokens: 4000
+  panel_image:
+    kind: image
+    provider: openai
+    model: gpt-image-2                # D2; settings tuned in S1 (#11)
+    size: 1024x1024
+    quality: medium
+  reference_sheet:
+    kind: image
+    provider: openai
+    model: gpt-image-2
+    size: 1024x1024
+    quality: medium
+
+# Per million tokens, or per image. A model missing here is refused (no unpriced calls).
+pricing:
+  claude-haiku-5-5:       {input_per_mtok: 0.10, output_per_mtok: 0.50}
+  claude-sonnet-5-5:      {input_per_mtok: 2.00, output_per_mtok: 10.00}
+  text-embedding-3-small: {input_per_mtok: 0.02}
+  omni-moderation-latest: {}                        # free
+  gpt-image-2:            {per_image: 0.25}         # unverified ceiling until S1 (#11) measures it
