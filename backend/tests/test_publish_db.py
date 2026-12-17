@@ -383,6 +383,14 @@ async def test_a_new_comic_starts_hidden_and_goes_live_with_its_opening(
         )
         assert slug_.startswith("the-fake-lighthouse") and status == "draft"
         assert plan["answer"] == "The seagulls stole the bulb." and plan["revisions"] == []
+        [(look, notes)] = world.sql(
+            "select visual_descriptor, personality from public.characters"
+            " where comic_id = %s and name = 'Ada'",
+            (comic_id,),
+        )
+        assert look == "stick figure with a yellow raincoat"
+        assert notes == "Careful and brave. Wants: to find the light"
+
         with psycopg.connect(world.url) as c, c.transaction(force_rollback=True):
             as_anon(c)
             assert c.execute(
