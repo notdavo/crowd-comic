@@ -23,7 +23,8 @@ _MTOK = Decimal(1_000_000)
 class Price:
     input_per_mtok: Decimal = Decimal(0)
     output_per_mtok: Decimal = Decimal(0)
-    per_image: Decimal = Decimal(0)
+    per_image: Decimal = Decimal(0)  # image tasks: the ceiling reserved per image
+    image_input_per_mtok: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,7 @@ class ModelRouter:
                 input_per_mtok=_dec(p.get("input_per_mtok", 0)),
                 output_per_mtok=_dec(p.get("output_per_mtok", 0)),
                 per_image=_dec(p.get("per_image", 0)),
+                image_input_per_mtok=_dec(p.get("image_input_per_mtok", 0)),
             )
             max_tokens = int(spec.get("max_tokens", 0))
             if kind == "text" and max_tokens <= 0:
@@ -146,7 +148,13 @@ class ModelRouter:
 
     @staticmethod
     def cost(r: Route, usage: Usage) -> Decimal:
+        """Token-priced when the provider reported tokens (image models too: text in, image in,
+        image out); an image call without token counts is booked at the per-image ceiling."""
         p = r.price
+        if usage.images and not (usage.input_tokens or usage.output_tokens):
+            return usage.images * p.per_image
         return (
-            usage.input_tokens * p.input_per_mtok + usage.output_tokens * p.output_per_mtok
-        ) / _MTOK + usage.images * p.per_image
+            usage.input_tokens * p.input_per_mtok
+            + usage.image_input_tokens * p.image_input_per_mtok
+            + usage.output_tokens * p.output_per_mtok
+        ) / _MTOK

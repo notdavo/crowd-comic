@@ -62,7 +62,8 @@ def test_hidden_comics_hide_their_clusters(conn: psycopg.Connection) -> None:
     conn.execute("update public.rounds set status = 'scripting' where id = %s", (res.round_id,))
     add_cluster(conn, res.round_id)
     as_role(conn, "anon")
-    assert conn.execute("select id from public.clusters").fetchall() == []
+    rows = conn.execute("select id from public.clusters where round_id = %s", (res.round_id,))
+    assert rows.fetchall() == []
 
 
 @pytest.mark.parametrize(

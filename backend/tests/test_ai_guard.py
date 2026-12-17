@@ -33,9 +33,9 @@ def mini_router(**overrides: Any) -> ModelRouter:
 
 def test_shipped_models_yaml_loads_and_prices_every_task() -> None:
     r = ModelRouter.load()
-    assert {"moderation", "embedding", "narrative_script", "panel_image"} <= set(r.tasks)
+    assert {"moderation", "embedding", "narrative_script", "page_image"} <= set(r.tasks)
     assert r.route("narrative_script", "text").model == "claude-sonnet-5-5"
-    assert r.route("panel_image", "image").model == "gpt-image-2"
+    assert r.route("page_image", "image").model == "gpt-image-2"
     # A whole page's worst case must fit today's default $1 budget.
     assert r.largest_step_estimate() <= Decimal("0.5")
 
@@ -148,7 +148,7 @@ async def test_ai_facade_goes_through_the_guard_with_fakes() -> None:
     text = await ai.complete("narrative_script", system="sys", prompt="Mia opens the hatch")
     vecs = await ai.embed("embedding", ["a", "b"])
     mods = await ai.moderate("moderation", ["fine", "this is fake-flag text"])
-    png = await ai.image("panel_image", "a robot")
+    png = await ai.image("page_image", "a robot")
     assert text.startswith("[fake claude-sonnet-5-5]")
     assert len(vecs) == 2 and len(vecs[0]) == 1536
     assert [m.flagged for m in mods] == [False, True]
@@ -157,10 +157,10 @@ async def test_ai_facade_goes_through_the_guard_with_fakes() -> None:
         "narrative_script",
         "embedding",
         "moderation",
-        "panel_image",
+        "page_image",
     ]
     assert {c["provider"] for c in ledger.reserved} == {"fake"}
-    assert ledger.settled[4].cost_usd == Decimal("0.25")  # one image at the table price
+    assert ledger.settled[4].cost_usd == Decimal("0.15")  # no token usage: the ceiling
     assert len(ledger.settled) == 4
 
 
@@ -211,7 +211,7 @@ async def test_fake_mode_logs_every_call_at_zero_dollars() -> None:
     ledger, r = FakeLedger(), ModelRouter.load()
     ai = build_ai(make_settings(ai_mode="fake"), ledger, r, fake_adapters())
     await ai.complete("narrative_script", system="sys", prompt="Mia opens the hatch")
-    await ai.image("panel_image", "a robot")
+    await ai.image("page_image", "a robot")
     assert [c["estimate_usd"] for c in ledger.reserved] == [Decimal(0), Decimal(0)]
     assert {s.cost_usd for s in ledger.settled.values()} == {Decimal(0)}
     assert ledger.settled[1].output_tokens  # usage is still recorded

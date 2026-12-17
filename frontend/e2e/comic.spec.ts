@@ -115,6 +115,44 @@ test('a visitor reads the current page with speech bubbles', async ({ page }) =>
   for (const s of selects) expect(s).not.toContain('*')
 })
 
+test('a lettered page fills a phone screen, zooms to full size on tap, and reads as text', async ({ page }) => {
+  const lettered = {
+    ...PAGE,
+    id: 'p3',
+    page_number: 3,
+    caption: 'The door',
+    layout: 'lettered',
+    rounds: { target_page_number: 3 },
+    transcript: [
+      { panel: 1, description: 'Mia at the lighthouse door.', lines: [{ kind: 'narration', text: 'Midnight.' }, { kind: 'speech', speaker: 'Mia', text: 'Who is there?' }] },
+    ],
+    panels: [
+      { id: 'pg3', panel_index: 1, image_path: 'comics/signal-lost/pages/003/page.webp', width: 1024, height: 1536, alt_text: 'Comic page 3, in six panels.', bubbles: [] },
+    ],
+  }
+  await mockBackend(page, { pages: [lettered as unknown as typeof PAGE] })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+
+  const open = page.getByRole('button', { name: 'Page 3, “The door”: open full size' })
+  await expect(open).toBeVisible()
+  await expect(page.getByTestId('panel')).toHaveCount(0)
+  const fit = (await open.boundingBox())!
+  expect(fit.width).toBeGreaterThan(300)
+  expect(fit.height / fit.width).toBeCloseTo(1.5, 1)
+
+  await open.click()
+  const viewer = page.getByRole('dialog', { name: 'Page 3, “The door”, full size' })
+  await expect(viewer).toBeVisible()
+  const big = (await viewer.getByRole('img').boundingBox())!
+  expect(big.width).toBeGreaterThanOrEqual(1024) // wider than the phone: the lettering is readable
+  await viewer.getByRole('button', { name: 'Close' }).click()
+  await expect(viewer).toBeHidden()
+
+  await page.getByText('Read this page as text').click()
+  await expect(page.getByTestId('page-transcript')).toContainText('Mia says: Who is there?')
+})
+
 test('panels stack on a phone and sit in a row on desktop', async ({ page }) => {
   await mockBackend(page)
   await page.setViewportSize({ width: 390, height: 844 })
@@ -216,7 +254,7 @@ test('a visitor sees a live countdown to the round close, corrected by the serve
   const status = page.getByTestId('round-status')
   await expect(status).toContainText('Ideas for page 2 close in')
   await expect(page.getByRole('timer')).toHaveText(/^(49|50):\d\d$/)
-  expect(selects).toContain('id,target_page_number,opens_at,closes_at,status,phase')
+  expect(selects).toContain('id,target_page_number,page_count,opens_at,closes_at,status,phase')
 
   // Past the corrected close: the round reads as closed without waiting for the database.
   await page.clock.fastForward('51:00')

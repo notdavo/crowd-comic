@@ -26,7 +26,7 @@ class AnthropicText:
         self,
         api_key: str,
         *,
-        timeout: float = 90.0,
+        timeout: float = 300.0,  # a two-page script can take a couple of minutes
         max_retries: int = 2,
         http_client: Any = None,  # tests pass a mock transport client
     ) -> None:

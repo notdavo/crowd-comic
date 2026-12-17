@@ -15,6 +15,8 @@ class Usage:
     output_tokens: int = 0
     images: int = 0
     request_id: str | None = None
+    # Image models bill text and image inputs at different rates (input_tokens = text part).
+    image_input_tokens: int = 0
 
 
 @dataclass(frozen=True)

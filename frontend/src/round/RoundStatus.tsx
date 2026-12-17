@@ -44,7 +44,7 @@ export function RoundStatus({ comicId, comicStatus }: { comicId: string; comicSt
         <Countdown closesAtMs={closesAtMs} offsetMs={offsetMs} onElapsed={onElapsed} />
         <p className="text-xs text-stone-600">
           at <time dateTime={r.closes_at}>{closeTimeFormat.format(closesAtMs)}</time> your time. Then the idea that the
-          most people suggested becomes the next page.
+          most people suggested happens on page {n}{r.page_count > 1 ? `, and the story moves on in page ${n + 1}` : ''}.
         </p>
       </section>
     )
@@ -59,7 +59,7 @@ export function RoundStatus({ comicId, comicStatus }: { comicId: string; comicSt
   }
 
   // processing, or an open round whose countdown just hit zero
-  const [title, detail] = processingText(r.status, n)
+  const [title, detail] = processingText(r.status, n, r.page_count)
   return (
     <section aria-label="Current round" className={box} data-testid="round-status" data-phase="processing" data-status={r.status}>
       <p role="status" className="font-semibold">

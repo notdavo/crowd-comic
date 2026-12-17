@@ -2,8 +2,8 @@
 
 Without reference images: POST /v1/images/generations (JSON). With them (the cast's reference
 sheet): POST /v1/images/edits (multipart, one `image[]` part per reference). Both return the
-picture as base64 in `data[0].b64_json`. WebP is asked for directly, so nothing is converted
-here. Size and quality come from config/models.yaml (tuned by the S1 spike, #11).
+picture as base64 in `data[0].b64_json`, with token `usage` (priced per token). WebP is asked
+for directly, so nothing is converted here. Size and quality come from config/models.yaml (#11).
 
 Billing rules for the guard: a 4xx (including a content-policy refusal of the prompt) or a
 connection that never reached the API is `NotBilled`; a timeout or 5xx may have been billed."""
@@ -20,6 +20,29 @@ FORMAT = "webp"
 COMPRESSION = 90
 # One image can take a minute or two; the shared client's 30 s default is too short.
 TIMEOUT = httpx.Timeout(240.0, connect=10.0)
+
+
+def _int(v: object) -> int:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def _usage(raw: object, request_id: str | None) -> Usage:
+    """OpenAI's token usage: {input_tokens, output_tokens, input_tokens_details: {text_tokens,
+    image_tokens}}. Without it the call is booked at the per-image ceiling."""
+    if not isinstance(raw, dict):
+        return Usage(images=1, request_id=request_id)
+    details = raw.get("input_tokens_details")
+    details = details if isinstance(details, dict) else {}
+    total_in = _int(raw.get("input_tokens"))
+    image_in = _int(details.get("image_tokens"))
+    text_in = _int(details.get("text_tokens")) if "text_tokens" in details else total_in - image_in
+    return Usage(
+        input_tokens=max(text_in, 0),
+        image_input_tokens=image_in,
+        output_tokens=_int(raw.get("output_tokens")),
+        images=1,
+        request_id=request_id,
+    )
 
 
 class OpenAIImage:
@@ -82,6 +105,6 @@ class OpenAIImage:
             raise RuntimeError("openai images: no image in the answer")
         return ImageResult(
             data=base64.b64decode(items[0]["b64_json"]),
-            usage=Usage(images=1, request_id=res.headers.get("x-request-id")),
+            usage=_usage(data.get("usage"), res.headers.get("x-request-id")),
             mime=f"image/{FORMAT}",
         )

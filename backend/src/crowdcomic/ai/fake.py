@@ -32,7 +32,7 @@ _GROUP = re.compile(r"^Group (\d+):\s*$", re.MULTILINE)
 # crowdcomic.pipeline.script: cast lines, the crowd's choice and the page being written.
 _CAST = re.compile(r"^- ([^:\n]{1,40}): ", re.MULTILINE)
 _CHOICE = re.compile(r"^The crowd's choice, suggested by \d+ \w+: (.*)$", re.MULTILINE)
-_PAGE = re.compile(r"^Write page (\d+)\.$", re.MULTILINE)
+_PAGES = re.compile(r"^Write pages? (\d+)(?: and (\d+))?:", re.MULTILINE)
 
 
 def _digest(text: str) -> bytes:
@@ -65,51 +65,94 @@ def _fake_labels(prompt: str) -> dict[str, Any]:
     return {"labels": labels}
 
 
+def _fake_page(n: int, names: list[str], idea: str, crowd: bool) -> dict[str, Any]:
+    a, b = names[0], names[1] if len(names) > 1 else names[0]
+    duo = [a, b] if a != b else [a]
+    what = idea if crowd else "the story moves on"
+
+    def panel(k: int, action: str, who: list[str], line: str) -> dict[str, Any]:
+        return {
+            "shot": "wide shot" if k in (1, 4) else "medium shot",
+            "setting": "the same place as before",
+            "action": action,
+            "characters": who,
+            "narration": f"Page {n}, panel {k}." if k in (1, 6) else "",
+            "lines": [{"kind": "speech", "speaker": who[0], "text": line}] if who else [],
+            "sfx": "BOOM!" if k == 4 else "",
+            "alt_text": f"{' and '.join(who) or 'Nobody'}: {action}.",
+        }
+
+    return {
+        "caption": f"Page {n}",
+        "panels": [
+            panel(1, f"{a} has an idea", duo, "I know what to do next."),
+            panel(2, "a close-up of a clue", [b], "Look at this."),
+            panel(3, f"{a} gets ready", [a], "Here goes."),
+            panel(4, what, duo, "It is happening!"),
+            panel(5, f"{b} reacts", [b], "What happens now?"),
+            panel(6, "a surprise at the door", duo, "Wait, who is that?"),
+        ],
+        "summary": f"{' and '.join(duo)}: {what}.",
+    }
+
+
 def _fake_script(prompt: str) -> dict[str, Any]:
-    """A plain but valid 3-panel page that acts out the crowd's choice with the cast."""
+    """Plain but valid lettered pages: page A acts out the crowd's choice with the cast."""
     cast_block = prompt.split("<cast>", 1)[-1].split("</cast>", 1)[0]
     names = _CAST.findall(cast_block) or ["Someone"]
     choice = _CHOICE.search(prompt)
     idea = " ".join((choice.group(1) if choice else "something happens").split()[:12])
-    page = _PAGE.search(prompt)
-    n = page.group(1) if page else "?"
-    a, b = names[0], names[1] if len(names) > 1 else names[0]
-    duo = [a, b] if a != b else [a]
-
-    def who(*cast: tuple[str, str]) -> list[dict[str, str]]:
-        return [{"name": c, "position": pos, "pose": "standing", "look": ""} for c, pos in cast]
-
-    pair = who((a, "left"), (b, "right")) if len(duo) == 2 else who((a, "center"))
+    m = _PAGES.search(prompt)
+    first = int(m.group(1)) if m else 1
+    last = int(m.group(2)) if m and m.group(2) else first
+    pages = [
+        _fake_page(n, names, idea, crowd=choice is not None and n == first)
+        for n in range(first, last + 1)
+    ]
     return {
-        "caption": f"Page {n}",
-        "panels": [
+        "pages": pages,
+        "new_characters": [],
+        "continuity_notes": f"Pages {first}-{last} acted out: {idea}",
+        "plan_update": "",
+    }
+
+
+def _fake_bible(prompt: str) -> dict[str, Any]:
+    """A small, fixed story for the genesis step (crowdcomic.story)."""
+    return {
+        "title": "The Fake Lighthouse",
+        "slug": "the-fake-lighthouse",
+        "premise": "A keeper and her robot look for the light that went out.",
+        "genre": "cozy mystery",
+        "tone": "warm, curious",
+        "setting": "a small island with one lighthouse",
+        "world_rules": ["The light never goes out on its own."],
+        "art_direction": "Sea blues and lamp yellows.",
+        "cast": [
             {
-                "setting": "the same place as before",
-                "action": f"{a} has an idea: {idea}",
-                "camera": "medium shot",
-                "characters": pair,
-                "bubbles": [{"kind": "speech", "speaker": a, "text": "I know what to do next."}],
-                "alt_text": f"{' and '.join(duo)} stand together, thinking.",
+                "name": "Ada",
+                "role": "the keeper",
+                "personality": "Careful and brave.",
+                "look": "stick figure with a yellow raincoat",
             },
             {
-                "setting": "the same place as before",
-                "action": idea,
-                "camera": "wide shot",
-                "characters": pair,
-                "bubbles": [{"kind": "caption", "speaker": "", "text": "And so it happened."}],
-                "alt_text": f"{' and '.join(duo)} in the middle of the action.",
+                "name": "Cog",
+                "role": "her robot",
+                "personality": "Literal and loyal.",
+                "look": "small grey box robot with one round eye",
             },
             {
-                "setting": "the same place as before",
-                "action": f"{b} reacts",
-                "camera": "close-up",
-                "characters": who((b, "center")),
-                "bubbles": [{"kind": "speech", "speaker": b, "text": "What happens now?"}],
-                "alt_text": f"A close-up of {b}, surprised.",
+                "name": "Gull",
+                "role": "the suspect",
+                "personality": "Hungry and shifty.",
+                "look": "white seagull with an orange beak",
             },
         ],
-        "summary": f"{' and '.join(duo)} follow the crowd's idea: {idea}.",
-        "continuity_notes": f"Page {n} acted out: {idea}",
+        "plan": {
+            "answer": "The seagulls stole the bulb.",
+            "outline": [{"pages": f"{k}-{k + 1}", "beat": f"Beat {k}"} for k in (1, 3, 5, 7, 9)],
+            "ending": "The light shines again.",
+        },
     }
 
 
@@ -117,7 +160,8 @@ def _fake_script(prompt: str) -> dict[str, Any]:
 FAKE_RESPONDERS: dict[str, Callable[[str], dict[str, Any]]] = {
     "borderline_review": _fake_review,
     "cluster_labels": _fake_labels,
-    "page_script": _fake_script,
+    "round_script": _fake_script,
+    "story_bible": _fake_bible,
 }
 
 
@@ -199,6 +243,8 @@ def _placeholder_panel(prompt: str, size: str) -> bytes:
     w, h = (int(x) for x in size.split("x"))
     d = _digest(prompt)
     figures = _FIGURE.findall(prompt)
+    if "6 panels in 3 rows" in prompt:
+        return _placeholder_page(d, w, h)
 
     def draw(c: art.Canvas) -> None:
         g = h * 0.88
@@ -221,6 +267,32 @@ def _placeholder_panel(prompt: str, size: str) -> bytes:
         c.line([(x, hip), (x, neck)])
         c.line([(x - 70 * s, neck + 135 * s), (x, neck + 25 * s), (x + 70 * s, neck + 135 * s)])
         c.circle((x, neck - 50 * s), 48 * s)
+
+    return art.render(draw, (w, h))
+
+
+def _placeholder_page(d: bytes, w: int, h: int) -> bytes:
+    """A lettered page's placeholder: the 6-panel grid, each with a stick figure and a tint."""
+    from crowdcomic.seed import art
+
+    m, gap = 24, 20
+    row_h = (h - 2 * m - 2 * gap) / 3
+    inner = w - 2 * m - gap
+    splits = (0.6, 0.4, 0.5)  # left panel's share of each row
+    boxes: list[tuple[float, float, float, float]] = []
+    for row, share in enumerate(splits):
+        y0 = m + row * (row_h + gap)
+        x_mid = m + inner * share
+        boxes += [(m, y0, x_mid, y0 + row_h), (x_mid + gap, y0, w - m, y0 + row_h)]
+
+    def draw(c: art.Canvas) -> None:
+        for k, (x0, y0, x1, y1) in enumerate(boxes):
+            tint = (170 + d[k] % 80, 170 + d[k + 6] % 80, 170 + d[k + 12] % 80)
+            c.rect((x0, y0, x1, y1), tint)
+            x, g, s = (x0 + x1) / 2, y1 - 30, (y1 - y0) / 700
+            c.line([(x - 40 * s, g), (x, g - 120 * s), (x + 40 * s, g)])
+            c.line([(x, g - 120 * s), (x, g - 280 * s)])
+            c.circle((x, g - 330 * s), 45 * s)
 
     return art.render(draw, (w, h))
 

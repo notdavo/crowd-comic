@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { fetchPage, type Comic, type PageSummary } from './api'
 import { ComicPanel } from './ComicPanel'
+import { LetteredPage } from './LetteredPage'
 import { pageKey, useComic, usePage, usePageIndex } from './hooks'
 import { comicHref, pageHref } from './urls'
 import { IdeaForm } from '../idea/IdeaForm'
@@ -214,18 +215,22 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
             next={next}
             label={`Page ${page.data.page_number} of ${c.max_pages}${page.data.caption ? ` · ${page.data.caption}` : ''}`}
           />
-          <div className="grid gap-3 md:grid-cols-3">
-            {page.data.panels.map((p, i) => (
-              <ComicPanel key={p.id} panel={p} priority={i === 0} />
-            ))}
-          </div>
+          {page.data.layout === 'lettered' ? (
+            <LetteredPage page={page.data} />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-3">
+              {page.data.panels.map((p, i) => (
+                <ComicPanel key={p.id} panel={p} priority={i === 0} />
+              ))}
+            </div>
+          )}
           {page.data.summary && (
             <div className="rounded-lg border-l-4 border-amber-300 bg-amber-50 px-3 py-2" data-testid="page-summary">
               <p className={fieldLabel}>Page {page.data.page_number} summary</p>
               <p className="text-sm text-stone-800">{page.data.summary}</p>
             </div>
           )}
-          {page.data.round_id && <PageOrigin roundId={page.data.round_id} />}
+          {page.data.round_id && page.data.from_crowd && <PageOrigin roundId={page.data.round_id} />}
         </section>
       )}
       {/* Read first, then suggest what happens next. */}

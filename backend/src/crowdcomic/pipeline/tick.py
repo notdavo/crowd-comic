@@ -8,13 +8,15 @@ call does a little work. docs/ARCHITECTURE.md §2.1-2.2.
      review of the borderline ones (capped per round) → `clustering`.
    * `clustering`: embed accepted ideas (stored, so a retry doesn't pay again), group them, rank by
      unique supporters, label the top 3 → `scripting`.
-   * `scripting`: the narrative model writes the page (validated, then moderated) → stored on
-     the round → `illustrating`. At most `max_script_attempts` billed attempts, then `failed`.
-   * `illustrating`: one image per panel not drawn yet (concurrently), uploaded to a fixed path
-     and recorded on the round as it lands, so a retry only redraws what is missing. At most
-     `max_image_attempts_per_panel` billed attempts per panel, then `failed` → `publishing`.
-   * `publishing`: one transaction publishes the page + panels, marks the round `published` and
-     opens the next round (or completes the comic after its last page).
+   * `scripting`: the narrative model writes the round's pages (validated, then moderated) →
+     stored on the round → `illustrating`. At most `max_script_attempts` billed attempts.
+   * `illustrating`: one lettered image per page not drawn yet (concurrently), uploaded to a
+     fixed path and recorded on the round as it lands, so a retry only redraws what is missing.
+     At most `max_image_attempts_per_panel` billed attempts per page, then `failed`.
+   * `publishing`: one transaction publishes the pages, adds new characters, keeps any change
+     to the hidden plan, marks the round `published` and opens the next round (or completes
+     the comic after its last page). An opening round (pages 1-2, made by `crowdcomic.story`)
+     starts at `scripting` and also makes its draft comic active.
 3. Budget refused (kill switch, daily or comic budget) → `waiting_budget`, resumed 30 min later.
    Any other error → retried with backoff, `failed` after 5 attempts.
 
@@ -32,7 +34,6 @@ import numpy as np
 from crowdcomic.ai.service import AI
 from crowdcomic.ai.types import ModelRefused, NotBilled, OutputTruncated
 from crowdcomic.budget.ledger import BudgetRefused, RefusalCode
-from crowdcomic.comic import Panel
 from crowdcomic.db.app_settings import SettingsReader
 from crowdcomic.moderation.service import PendingStore, moderate_pending
 from crowdcomic.pipeline import illustrate
@@ -40,8 +41,8 @@ from crowdcomic.pipeline import labels as labels_mod
 from crowdcomic.pipeline import review as review_mod
 from crowdcomic.pipeline import script as script_mod
 from crowdcomic.pipeline.cluster import agglomerate, rank_groups
-from crowdcomic.pipeline.script import PageScript
-from crowdcomic.pipeline.store import Claimed, PgPipeline
+from crowdcomic.pipeline.script import RoundScript
+from crowdcomic.pipeline.store import Claimed, PgPipeline, PublishedPage
 from crowdcomic.storage import AssetStore
 
 log = logging.getLogger(__name__)
@@ -267,7 +268,7 @@ class Pipeline:
                 await self._store.count_script_attempt(r)
             raise
         report.detail["script"] = {
-            "caption": script.caption,
+            "captions": [p.caption for p in script.pages],
             "attempt": r.script_attempts + 1,
         }
         if not await self._store.save_script(r, script.model_dump(), "illustrating"):
@@ -279,10 +280,10 @@ class Pipeline:
             raise RuntimeError("storage not configured (SUPABASE_URL / SUPABASE_SECRET_KEY)")
         return self._assets
 
-    def _loaded_script(self, r: Claimed) -> PageScript:
+    def _loaded_script(self, r: Claimed) -> RoundScript:
         if r.script is None:
             raise RuntimeError("round has no script")
-        return PageScript.model_validate(r.script)
+        return RoundScript.model_validate(r.script)
 
     async def _illustrate(self, r: Claimed, report: TickReport) -> Next:
         assets = self._require_assets()
@@ -290,44 +291,43 @@ class Pipeline:
         script = self._loaded_script(r)
         ctx = await self._store.script_context(r)
         art = r.panel_art
-        todo = [k for k in range(1, len(script.panels) + 1) if not art.get(str(k), {}).get("path")]
-        for k in todo:
-            used = int(art.get(str(k), {}).get("attempts", 0))
+        pages = list(zip(ctx.page_numbers, script.pages, strict=True))
+        todo = [(n, page) for n, page in pages if not art.get(str(n), {}).get("path")]
+        for n, _ in todo:
+            used = int(art.get(str(n), {}).get("attempts", 0))
             if used >= max_attempts:
-                raise GiveUp(f"panel {k}: no image after {used} attempts")
+                raise GiveUp(f"page {n}: no image after {used} attempts")
 
         refs: dict[str, bytes] = {}
-        for k in todo:
-            for path in illustrate.reference_paths(ctx, script.panels[k - 1]):
+        for _, page in todo:
+            for path in illustrate.reference_paths(ctx, page):
                 if path not in refs:
                     refs[path] = await assets.download(path)
 
-        async def draw(k: int) -> None:
-            panel = script.panels[k - 1]
-            used = int(art.get(str(k), {}).get("attempts", 0))
-            prompt = illustrate.panel_prompt(ctx, panel, k, len(script.panels))
+        async def draw(n: int, page: script_mod.PageScript) -> None:
+            used = int(art.get(str(n), {}).get("attempts", 0))
             try:
                 img = await self._ai.image(
                     illustrate.TASK,
-                    prompt,
-                    references=[refs[p] for p in illustrate.reference_paths(ctx, panel)],
+                    illustrate.page_prompt(ctx, script, page),
+                    references=[refs[p] for p in illustrate.reference_paths(ctx, page)],
                     comic_id=r.comic_id,
                     round_id=r.id,
                 )
             except Exception as exc:
                 if not _not_counted(exc):
-                    await self._store.record_panel(r, k, {"attempts": used + 1})
+                    await self._store.record_panel(r, n, {"attempts": used + 1})
                 raise
-            path = illustrate.art_path(ctx, k, img.mime)
+            path = illustrate.art_path(ctx, n, img.mime)
             width, height = illustrate.image_size(img.data)
             await assets.upload(path, img.data, img.mime)
             entry = {"path": path, "width": width, "height": height, "attempts": used + 1}
-            if not await self._store.record_panel(r, k, entry):
-                raise RuntimeError("lease lost while saving panel art")
+            if not await self._store.record_panel(r, n, entry):
+                raise RuntimeError("lease lost while saving page art")
 
-        results = await asyncio.gather(*(draw(k) for k in todo), return_exceptions=True)
+        results = await asyncio.gather(*(draw(n, p) for n, p in todo), return_exceptions=True)
         errors = [e for e in results if isinstance(e, BaseException)]
-        report.detail["panels"] = {"drawn": len(todo) - len(errors), "failed": len(errors)}
+        report.detail["pages"] = {"drawn": len(todo) - len(errors), "failed": len(errors)}
         for e in errors:  # budget first: it parks the round instead of counting as an error
             if isinstance(e, BudgetRefused):
                 raise e
@@ -337,29 +337,33 @@ class Pipeline:
 
     async def _publish(self, r: Claimed, report: TickReport) -> Next:
         script = self._loaded_script(r)
-        panels = []
-        for k, sp in enumerate(script.panels, start=1):
-            entry = r.panel_art.get(str(k)) or {}
+        pages = []
+        for i, ps in enumerate(script.pages):
+            n = r.target_page_number + i
+            entry = r.panel_art.get(str(n)) or {}
             if not entry.get("path"):
-                raise RuntimeError(f"panel {k} has no art")
-            panels.append(
-                Panel(
-                    panel_index=k,
+                raise RuntimeError(f"page {n} has no art")
+            pages.append(
+                PublishedPage(
+                    page_number=n,
+                    caption=ps.caption,
+                    summary=ps.summary,
                     image_path=entry["path"],
                     width=int(entry["width"]),
                     height=int(entry["height"]),
-                    alt_text=sp.alt_text,
-                    bubbles=script_mod.panel_bubbles(sp),
+                    alt_text=f"Comic page {n}, \u201c{ps.caption}\u201d, in six panels. "
+                    "The full text of the page follows.",
+                    transcript=ps.transcript(),
                 )
             )
         ok = await self._store.publish(
             r,
-            caption=script.caption,
-            summary=script.summary,
-            panels=panels,
+            pages=pages,
+            new_characters=[c.model_dump() for c in script.new_characters],
+            plan_update=script.plan_update,
             now=datetime.now(UTC),
         )
         if not ok:
             raise RuntimeError("lease lost while publishing")
-        report.detail["page"] = r.target_page_number
+        report.detail["pages"] = [p.page_number for p in pages]
         return Next("published", saved=True)

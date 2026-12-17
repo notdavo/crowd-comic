@@ -1,4 +1,4 @@
-"""The pipeline's SQL (V9 #77, V10 #78). The `rounds` table is the job queue.
+"""The pipeline's SQL (V9 #77, V10 #78, lettered pages #12). The `rounds` table is the job queue.
 
 A tick claims one round with `FOR UPDATE SKIP LOCKED` and stamps it with a lease (`lease_id`,
 `locked_until`). Every later write for that step names the lease, so a worker whose lease ran out
@@ -17,7 +17,6 @@ from psycopg.rows import class_row, dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from crowdcomic.comic import Bubble, Panel
 from crowdcomic.pipeline.cluster import Group, Idea
 from crowdcomic.pipeline.review import ReviewItem, ReviewVerdict, StoryContext
 from crowdcomic.pipeline.script import CastMember, CrowdGroup, PastPage, ScriptContext
@@ -48,7 +47,20 @@ class Claimed:
     lease_id: uuid.UUID
     script: dict[str, Any] | None = None
     script_attempts: int = 0
-    panel_art: dict[str, Any] = field(default_factory=dict)
+    panel_art: dict[str, Any] = field(default_factory=dict)  # page number → art progress
+    page_count: int = 1
+
+
+@dataclass(frozen=True)
+class PublishedPage:
+    page_number: int
+    caption: str
+    summary: str
+    image_path: str
+    width: int
+    height: int
+    alt_text: str
+    transcript: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -76,7 +88,7 @@ update public.rounds r
   from c
  where r.id = c.id
 returning r.id, r.comic_id, r.target_page_number, r.status::text as status, r.attempts,
-          r.lease_id, r.script, r.script_attempts, r.panel_art
+          r.lease_id, r.script, r.script_attempts, r.panel_art, r.page_count
 """
 
 
@@ -322,11 +334,11 @@ class PgPipeline:
     # --- V10: script, art, publish ---------------------------------------------------------------
 
     async def script_context(self, r: Claimed) -> ScriptContext:
-        """Everything the narrative model and the panel prompts need for this round's page."""
+        """Everything the narrative model and the page prompts need for this round's pages."""
         async with self._pool.connection() as conn:
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
-                """select slug, title, premise, story_bible, style_guide, max_pages
+                """select slug, title, premise, story_bible, story_plan, style_guide, max_pages
                      from public.comics where id = %s""",
                 (r.comic_id,),
             )
@@ -341,30 +353,17 @@ class PgPipeline:
             )
             cast = [CastMember(**row) for row in await cur.fetchall()]
             await cur.execute(
-                """select id, page_number, caption, summary from public.pages
+                """select page_number, caption, summary, transcript from public.pages
                     where comic_id = %s and is_published and page_number < %s
                     order by page_number""",
                 (r.comic_id, r.target_page_number),
             )
             page_rows = await cur.fetchall()
-            previous_panels: list[Panel] = []
-            if page_rows:
-                await cur.execute(
-                    """select panel_index, image_path, width, height, alt_text, bubbles
-                         from public.panels where page_id = %s order by panel_index""",
-                    (page_rows[-1]["id"],),
-                )
-                previous_panels = [
-                    Panel(
-                        **{k: v for k, v in row.items() if k != "bubbles"},
-                        bubbles=tuple(Bubble.model_validate(b) for b in row["bubbles"]),
-                    )
-                    for row in await cur.fetchall()
-                ]
             await cur.execute(
                 """select script->>'continuity_notes' as notes from public.rounds
-                    where comic_id = %s and target_page_number = %s""",
-                (r.comic_id, r.target_page_number - 1),
+                    where comic_id = %s and target_page_number < %s and status = 'published'
+                    order by target_page_number desc limit 1""",
+                (r.comic_id, r.target_page_number),
             )
             notes_row = await cur.fetchone()
             await cur.execute(
@@ -378,25 +377,28 @@ class PgPipeline:
                 (r.id,),
             )
             groups = await cur.fetchall()
-        if not groups or groups[0]["rank"] != 1:
-            raise LookupError(f"round {r.id} has no winning group")
         as_group = [
             CrowdGroup(g["label"], g["unique_user_count"], list(g["ideas"])) for g in groups
         ]
+        opening = r.target_page_number == 1
+        if not opening and (not groups or groups[0]["rank"] != 1):
+            raise LookupError(f"round {r.id} has no winning group")
         return ScriptContext(
             comic_id=r.comic_id,
             slug=comic["slug"],
             title=comic["title"],
             premise=comic["premise"],
             story_bible=comic["story_bible"] or {},
+            story_plan=comic["story_plan"] or {},
             style_guide=comic["style_guide"],
             max_pages=int(comic["max_pages"]),
             page_number=r.target_page_number,
+            page_count=r.page_count,
             cast=cast,
             pages=[PastPage(p["page_number"], p["caption"], p["summary"]) for p in page_rows],
-            previous_panels=previous_panels,
+            previous_page=list(page_rows[-1]["transcript"] or []) if page_rows else [],
             previous_notes=(notes_row or {}).get("notes") or "",
-            winner=as_group[0],
+            winner=as_group[0] if as_group else None,
             runner_ups=as_group[1:],
         )
 
@@ -439,14 +441,16 @@ class PgPipeline:
         self,
         r: Claimed,
         *,
-        caption: str,
-        summary: str,
-        panels: Sequence[Panel],
+        pages: Sequence[PublishedPage],
+        new_characters: Sequence[dict[str, Any]],
+        plan_update: str,
         now: datetime,
     ) -> bool:
-        """One transaction: the page and its panels go live, the round is `published`, and the
-        next round opens (or, after the last page, the comic is completed). Safe to repeat: a
-        page that already exists for this round is reused, and panels are only added once."""
+        """One transaction: the round's pages go live, new characters join the cast, a change to
+        the hidden plan is kept, the round is `published`, a draft comic (its opening) becomes
+        active, and the next round opens (or, after the last page, the comic is completed).
+        Safe to repeat: pages that already exist for this round are reused, panels and
+        characters are only added once, and the plan change is recorded once per round."""
         async with self._pool.connection() as conn, conn.transaction():
             held = await conn.execute(
                 "select 1 from public.rounds where id = %s and lease_id = %s for update",
@@ -454,58 +458,54 @@ class PgPipeline:
             )
             if await held.fetchone() is None:
                 return False
-            cur = await conn.execute(
-                """insert into public.pages
-                     (comic_id, page_number, round_id, caption, summary, is_published,
-                      published_at)
-                   values (%s, %s, %s, %s, %s, true, %s)
-                   on conflict (comic_id, page_number) do nothing
-                   returning id""",
-                (r.comic_id, r.target_page_number, r.id, caption, summary, now),
-            )
-            row = await cur.fetchone()
-            if row is None:  # published before (a retry after a crash), or a clash
-                cur = await conn.execute(
-                    """select id, round_id from public.pages
-                        where comic_id = %s and page_number = %s""",
-                    (r.comic_id, r.target_page_number),
-                )
-                existing = await cur.fetchone()
-                if existing is None or existing[1] != r.id:
-                    raise RuntimeError(
-                        f"page {r.target_page_number} already exists from another round"
-                    )
-                row = existing
-            page_id = row[0]
-            for p in panels:
+            for pg in pages:
+                await self._publish_page(conn, r, pg, now)
+            for ch in new_characters:
                 await conn.execute(
-                    """insert into public.panels
-                         (page_id, panel_index, image_path, width, height, bubbles, alt_text)
-                       values (%s, %s, %s, %s, %s, %s, %s)
-                       on conflict (page_id, panel_index) do nothing""",
-                    (
-                        page_id,
-                        p.panel_index,
-                        p.image_path,
-                        p.width,
-                        p.height,
-                        Jsonb([b.model_dump(exclude_none=True) for b in p.bubbles]),
-                        p.alt_text,
-                    ),
+                    """insert into public.characters (comic_id, name, personality,
+                                                      visual_descriptor)
+                       values (%s, %s, %s, %s) on conflict (comic_id, name) do nothing""",
+                    (r.comic_id, ch["name"], ch.get("personality") or None, ch["look"]),
+                )
+            if plan_update.strip():
+                await conn.execute(
+                    """update public.comics
+                          set story_plan = jsonb_set(
+                                story_plan, '{revisions}',
+                                coalesce(story_plan->'revisions', '[]'::jsonb)
+                                  || jsonb_build_array(jsonb_build_object(
+                                       'round', %(round)s::text, 'pages', %(pages)s::text,
+                                       'change', %(change)s::text)))
+                        where id = %(comic)s
+                          and not coalesce(story_plan->'revisions', '[]'::jsonb)
+                                  @> jsonb_build_array(jsonb_build_object('round', %(round)s::text))
+                    """,
+                    {
+                        "comic": r.comic_id,
+                        "round": str(r.id),
+                        "pages": "-".join(str(p.page_number) for p in pages),
+                        "change": plan_update.strip(),
+                    },
                 )
             if not await self._advance(conn, r, "published"):
                 return False
+            await conn.execute(
+                "update public.comics set status = 'active' where id = %s and status = 'draft'",
+                (r.comic_id,),
+            )
+            last = max(p.page_number for p in pages)
             cur = await conn.execute(
                 """update public.comics set status = 'completed'
                     where id = %s and status = 'active' and max_pages <= %s
                 returning true""",
-                (r.comic_id, r.target_page_number),
+                (r.comic_id, last),
             )
             if await cur.fetchone() is None:
                 await conn.execute(
                     """insert into public.rounds
-                         (comic_id, target_page_number, opens_at, closes_at)
-                       select c.id, %(next)s, %(now)s, %(closes)s
+                         (comic_id, target_page_number, page_count, opens_at, closes_at)
+                       select c.id, %(next)s, least(%(count)s, c.max_pages - %(next)s + 1),
+                              %(now)s, %(closes)s
                          from public.comics c
                         where c.id = %(comic)s and c.status = 'active'
                           and c.max_pages >= %(next)s
@@ -514,9 +514,41 @@ class PgPipeline:
                        on conflict (comic_id, target_page_number) do nothing""",
                     {
                         "comic": r.comic_id,
-                        "next": r.target_page_number + 1,
+                        "next": last + 1,
+                        "count": r.page_count,
                         "now": now,
                         "closes": next_close_at(now),
                     },
                 )
             return True
+
+    @staticmethod
+    async def _publish_page(
+        conn: psycopg.AsyncConnection, r: Claimed, pg: PublishedPage, now: datetime
+    ) -> None:
+        cur = await conn.execute(
+            """insert into public.pages
+                 (comic_id, page_number, round_id, caption, summary, layout, transcript,
+                  is_published, published_at)
+               values (%s, %s, %s, %s, %s, 'lettered', %s, true, %s)
+               on conflict (comic_id, page_number) do nothing
+               returning id""",
+            (r.comic_id, pg.page_number, r.id, pg.caption, pg.summary, Jsonb(pg.transcript), now),
+        )
+        row = await cur.fetchone()
+        if row is None:  # published before (a retry after a crash), or a clash
+            cur = await conn.execute(
+                "select id, round_id from public.pages where comic_id = %s and page_number = %s",
+                (r.comic_id, pg.page_number),
+            )
+            existing = await cur.fetchone()
+            if existing is None or existing[1] != r.id:
+                raise RuntimeError(f"page {pg.page_number} already exists from another round")
+            row = existing
+        await conn.execute(
+            """insert into public.panels
+                 (page_id, panel_index, image_path, width, height, bubbles, alt_text)
+               values (%s, 1, %s, %s, %s, '[]'::jsonb, %s)
+               on conflict (page_id, panel_index) do nothing""",
+            (row[0], pg.image_path, pg.width, pg.height, pg.alt_text),
+        )

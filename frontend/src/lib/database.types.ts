@@ -215,6 +215,7 @@ export type Database = {
           slug: string
           status: Database["public"]["Enums"]["comic_status"]
           story_bible: NonNullable<Json>
+          story_plan: NonNullable<Json>
           style_guide: string
           title: string
         }
@@ -229,6 +230,7 @@ export type Database = {
           slug: string
           status?: Database["public"]["Enums"]["comic_status"]
           story_bible?: NonNullable<Json>
+          story_plan?: NonNullable<Json>
           style_guide: string
           title: string
         }
@@ -242,6 +244,7 @@ export type Database = {
           slug?: string
           status?: Database["public"]["Enums"]["comic_status"]
           story_bible?: NonNullable<Json>
+          story_plan?: NonNullable<Json>
           style_guide?: string
           title?: string
         }
@@ -253,10 +256,12 @@ export type Database = {
           comic_id: string
           id: string
           is_published: boolean
+          layout: string
           page_number: number
           published_at: string | null
           round_id: string | null
           summary: string
+          transcript: NonNullable<Json>
         }
         ComputedFields: never
         Insert: {
@@ -264,20 +269,24 @@ export type Database = {
           comic_id: string
           id?: string
           is_published?: boolean
+          layout?: string
           page_number: number
           published_at?: string | null
           round_id?: string | null
           summary: string
+          transcript?: NonNullable<Json>
         }
         Update: {
           caption?: string | null
           comic_id?: string
           id?: string
           is_published?: boolean
+          layout?: string
           page_number?: number
           published_at?: string | null
           round_id?: string | null
           summary?: string
+          transcript?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -381,6 +390,7 @@ export type Database = {
           locked_until: string | null
           next_attempt_at: string | null
           opens_at: string
+          page_count: number
           panel_art: NonNullable<Json>
           resume_status: Database["public"]["Enums"]["round_status"] | null
           script: Json | null
@@ -401,6 +411,7 @@ export type Database = {
           locked_until?: string | null
           next_attempt_at?: string | null
           opens_at?: string
+          page_count?: number
           panel_art?: NonNullable<Json>
           resume_status?: Database["public"]["Enums"]["round_status"] | null
           script?: Json | null
@@ -420,6 +431,7 @@ export type Database = {
           locked_until?: string | null
           next_attempt_at?: string | null
           opens_at?: string
+          page_count?: number
           panel_art?: NonNullable<Json>
           resume_status?: Database["public"]["Enums"]["round_status"] | null
           script?: Json | null
@@ -529,6 +541,7 @@ export type Database = {
           comic_id: string | null
           id: string | null
           opens_at: string | null
+          page_count: number | null
           phase: string | null
           status: Database["public"]["Enums"]["round_status"] | null
           target_page_number: number | null
@@ -539,6 +552,7 @@ export type Database = {
           comic_id?: string | null
           id?: string | null
           opens_at?: string | null
+          page_count?: number | null
           phase?: never
           status?: Database["public"]["Enums"]["round_status"] | null
           target_page_number?: number | null
@@ -548,6 +562,7 @@ export type Database = {
           comic_id?: string | null
           id?: string | null
           opens_at?: string | null
+          page_count?: number | null
           phase?: never
           status?: Database["public"]["Enums"]["round_status"] | null
           target_page_number?: number | null
@@ -618,6 +633,7 @@ export type Database = {
         | "no_ideas"
         | "waiting_budget"
         | "failed"
+        | "cancelled"
       submission_status: "accepted" | "needs_review" | "rejected"
       usage_status: "reserved" | "settled" | "released"
       user_role: "user" | "admin"
@@ -761,6 +777,7 @@ export const Constants = {
         "no_ideas",
         "waiting_budget",
         "failed",
+        "cancelled",
       ],
       submission_status: ["accepted", "needs_review", "rejected"],
       usage_status: ["reserved", "settled", "released"],

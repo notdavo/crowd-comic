@@ -33,7 +33,7 @@ const panel = (page: number, n: number) => ({
   bubbles: [{ kind: 'speech', speaker: 'Mia', text: `Line ${page}.${n}`, anchor_x: 0.25 }],
 })
 const PAGE_1 = { id: 'p1', page_number: 1, caption: 'The broadcast', summary: 'Mia meets Bolt.', published_at: '2026-12-16T00:00:00Z', round_id: null, panels: [1, 2, 3].map((n) => panel(1, n)) }
-const PAGE_2 = { id: 'p2', page_number: 2, caption: 'The hidden door', summary: 'Bolt finds a door.', published_at: '2026-12-17T19:00:00Z', round_id: DRAWING.id, panels: [1, 2, 3].map((n) => panel(2, n)) }
+const PAGE_2 = { id: 'p2', page_number: 2, caption: 'The hidden door', summary: 'Bolt finds a door.', published_at: '2026-12-17T19:00:00Z', round_id: DRAWING.id, rounds: { target_page_number: 2 }, panels: [1, 2, 3].map((n) => panel(2, n)) }
 const CHOICE = [{ rank: 1, label: 'Bolt finds a hidden door', unique_user_count: 12, idea_count: 14 }]
 
 function rest(route: Route, row: unknown) {
