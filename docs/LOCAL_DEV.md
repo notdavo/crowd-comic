@@ -101,9 +101,9 @@ Live: frontend https://crowd-comic.vercel.app · API https://crowdcomic-api.onre
 - The SPA signs in with Supabase Auth (email + password, confirmation required). The API verifies
   the bearer token against `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (ES256), so the backend
   needs `SUPABASE_URL` set (Render: `render.yaml`); without it `/api/me` returns 503.
-- **Dashboard settings (per project, owner):** Authentication → URL Configuration: Site URL
-  (`https://crowd-comic.vercel.app` on prod, `http://localhost:5173` on dev) and redirect URLs
-  `https://crowd-comic.vercel.app/**` + `http://localhost:5173/**`. Sign In / Providers → Email:
-  "Confirm email" **on**, minimum password length **8**. Before launch: custom SMTP (D3).
+- D3 (revised 2026-12-16): Google sign-in is the main method; email + password is the fallback,
+  sent through Gmail SMTP. **Dashboard settings (per project, owner)** are in
+  [`AUTH_SETUP.md`](AUTH_SETUP.md): Google Cloud OAuth client, Google provider, URL configuration
+  (Site URL + redirect URLs), Confirm email on, minimum password 8, Gmail SMTP.
 - Testing without email: create a confirmed user with the Admin API (secret key,
   `POST /auth/v1/admin/users` with `email_confirm: true`), sign in, and delete it afterwards.

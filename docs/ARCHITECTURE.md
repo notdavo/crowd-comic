@@ -35,7 +35,7 @@ These are the places where the brief, taken literally, would add cost or complex
 5. **"Generate the comic page image."** One image containing a full multi-panel page with text gives the least control and the worst text. Instead the pipeline generates **3 panel images** with empty space at the top. The script, as JSON, describes bubbles that the frontend draws.
 6. **"Stick figures still need an image model."** Not necessarily. A **fully programmatic SVG renderer** fed by LLM scene JSON would cost $0 and be perfectly consistent, but it would be visually limited. The plan keeps an image model as the primary path, because the brief lists AI illustrations as an MVP feature. The SVG renderer is listed as a future fallback for budget-exhausted mode (decision D10).
 7. **"LiteLLM or a framework for provider abstraction."** Each provider gets a thin adapter of about 100 lines behind four small `Protocol` interfaces. Unified wrappers hide the provider-specific features this project needs: structured outputs, reference-image input, and usage and cost metadata.
-8. **"Supabase built-in email."** The default Supabase SMTP is for testing only and has a very low hourly send limit. Production sign-up needs **custom SMTP** (e.g. the Resend free tier) **or** OAuth sign-in (Google or GitHub), which needs no email at all. See decision D3.
+8. **"Supabase built-in email."** The default Supabase SMTP is for testing only and has a very low hourly send limit. Production sign-up needs **custom SMTP** **or** OAuth sign-in, which needs no email at all. The plan does both: Google sign-in first, plus email + password over Gmail SMTP (free) as a fallback. See decision D3.
 9. **"Supabase Free is always on."** Free projects **pause after about 7 days of low activity**. It is unconfirmed whether `pg_cron` activity counts, so this must be tested (issue in M5). Real backend queries from the tick probably keep the project awake. The mitigation is to monitor for a pause warning email.
 
 ---
@@ -149,7 +149,7 @@ class ImageModel(Protocol):     # generate(prompt, refs, size) -> (bytes, Usage)
 | Frontend host | **Vercel Hobby** | Cloudflare Pages, Netlify | User preference; free tier with Git deploys and preview URLs. |
 | DB | **Supabase Postgres** + `pgvector`, `pg_cron`, `pg_net` | Neon (no auth or storage), self-hosted Postgres | Database, auth, storage and scheduler in one free product. |
 | Migrations | **Supabase CLI** SQL migrations (`supabase/migrations`) | Alembic | RLS policies, cron jobs and extensions are SQL anyway. One migration system is simpler than two. |
-| Auth | **Supabase Auth** (email + password with confirmation; optional Google/GitHub OAuth) + **Cloudflare Turnstile** | Clerk, Auth0 | Native integration; Turnstile is supported natively and free. |
+| Auth | **Supabase Auth** (Google sign-in first; email + password with confirmation as a fallback, over Gmail SMTP) + **Cloudflare Turnstile** | Clerk, Auth0 | Native integration; Turnstile is supported natively and free. |
 | Storage | **Supabase Storage**, public bucket, WebP images | Cloudflare R2 (free egress) | Free tier: about 1 GB stored and 5 GB egress (verify). At ~300 KB per page and one page a day, storage is fine for years. Egress is the limit, roughly 15K page views a month. Move to R2 if that limit is hit. |
 | Backend | **Python 3.12 + FastAPI + Pydantic v2**, `psycopg` 3 (async) with explicit SQL in repository modules, managed with `uv` | SQLAlchemy 2 Core | The queries are small and Postgres-specific (`SKIP LOCKED`, `vector`), so explicit SQL stays readable. |
 | Backend host | **Render Free web service** | **Google Cloud Run** (better cold starts, needs a billing card), Railway (credits), Fly.io (no free tier for new users) | No card needed, Git deploys. It spins down after 15 min idle, which the 10-min tick mostly prevents (744 h/month fits in the 750 free hours). The step-wise pipeline means a sleeping instance never loses work. |
@@ -437,7 +437,7 @@ After the call, the row is updated to `settled` with the real cost, or to `relea
 |---|---|
 | One active comic, 10 pages max, 24 h rounds | Multiple simultaneous comics (the schema already supports it) |
 | Anonymous reading + page history | Social share cards (Next.js / OG images) |
-| Email/password auth + Turnstile (+ OAuth if D3 = yes) | Profiles, contribution history, badges |
+| Google sign-in + email/password fallback + Turnstile | Profiles, contribution history, badges |
 | One idea per user per round, configurable char limit | Upvoting existing ideas instead of free text; ranked-choice voting |
 | Moderation (OpenAI + Haiku borderline) | User reports, moderator queue, appeals |
 | Embedding clustering + deterministic winner | Show live clusters during a round |
@@ -455,13 +455,14 @@ After the call, the row is updated to `settled` with the real cost, or to `relea
 | Service | What's needed | Who does it |
 |---|---|---|
 | **GitHub** | `gh` is authenticated as your account with `repo`, `workflow`, `read:org`. **Missing: `project` scope**, needed to create the GitHub Project board → run `gh auth refresh -s project` | You (interactive) |
-| **Supabase** | Create a project (Free, choose a region near your users); enable `vector`, `pg_cron`, `pg_net`; create the Storage bucket; set Auth site URL and redirect URLs (Vercel domain + localhost); enable Turnstile; custom SMTP (D3). For the CLI: `supabase login` (personal access token) + `supabase link` | You create the project; the agent can run migrations once the CLI is linked |
+| **Supabase** | Create a project (Free, choose a region near your users); enable `vector`, `pg_cron`, `pg_net`; create the Storage bucket; set Auth site URL and redirect URLs (Vercel domain + localhost); enable Turnstile; Google provider + Gmail SMTP (D3, `docs/AUTH_SETUP.md`). For the CLI: `supabase login` (personal access token) + `supabase link` | You create the project; the agent can run migrations once the CLI is linked |
 | **Vercel** | Import the GitHub repo (this grants the Vercel GitHub App access to that repo); root directory `frontend/`; env vars `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL`, `VITE_TURNSTILE_SITE_KEY` | You (dashboard) |
 | **Render** | Sign in with GitHub and grant access to the repo; create a Web Service (root `backend/`); env vars for all secrets | You (dashboard) |
 | **Anthropic** | Console account, API key, **prepaid** credit (~$5) + monthly spend limit | You |
 | **OpenAI** | API account + key, **prepaid** credit (~$5; moderation is free, embeddings + images are paid), usage limit | You |
 | **Cloudflare** | Turnstile widget (site key + secret) | You |
-| **Resend** (if D3 = email) | Free account, verified sender domain or test domain, SMTP credentials entered in Supabase | You |
+| **Google Cloud** (D3) | Project, OAuth consent screen (external, `openid`/`email`/`profile`, in production), Web OAuth client with both Supabase callback URLs; client ID + secret entered in Supabase. Steps: `docs/AUTH_SETUP.md` | You |
+| **Gmail SMTP** (D3) | 2-Step Verification + app password, entered in Supabase SMTP settings (~500 emails/day, free). **Later:** Resend once there's a domain | You |
 
 No secret should ever be pasted into this chat or committed. Secrets go into each platform's env-var settings, plus a local `.env` that is git-ignored.
 
@@ -476,7 +477,7 @@ No secret should ever be pasted into this chat or committed. Secrets go into eac
 | **V0 Walking Skeleton** | Supabase project · AI accounts · **V0** React → FastAPI → Supabase deployed with CI · ADRs |
 | **S Spikes** (run alongside V1–V2) | S2 style guide → S1 image bake-off · S3 narrative prompt · S4 pg_cron tick · decisions log |
 | **V1 Read the Comic** | **V1** read seeded page with bubbles · **V2** page history · **V3** round + countdown |
-| **V2 Participate** | **V4** auth end to end · **V5** one idea per round · **V6** AI cost guard · **V7** moderation · **V8** Turnstile + rate limits |
+| **V2 Participate** | **V4** auth end to end · **V4G** Continue with Google · **V5** one idea per round · **V6** AI cost guard · **V7** moderation · **V8** Turnstile + rate limits |
 | **V3 AI Pipeline** | **V9** round closes → crowd's choice shown · **V10** choice → published page |
 | **V4 Automation & Operations** | **V11** automatic daily cycle · **V12** admin operations · **V13** cost dashboard · **V14** new comic wizard |
 | **V5 Hardening & Launch** | security review · observability · free-tier runbook · evals · portfolio docs · launch |
@@ -493,7 +494,7 @@ Detailed issues are listed in `docs/BACKLOG.md`.
 |---|---|---|---|
 | D1 | Narrative model | Sonnet 5.5 vs. Opus 5.5 | Run the A/B eval; default to Sonnet 5.5 |
 | D2 | Image model | ~~Nano Banana 2 / FLUX Kontext Pro~~ / gpt-image-2 | **Decided (2026-12-16): `gpt-image-2`.** Only Anthropic + OpenAI, both prepaid, so a bug can never spend more than the loaded credit. S1 only validates quality settings. Swappable via the image adapter. |
-| D3 | Sign-up method | Email+password (needs custom SMTP) / OAuth only / both | **Decided (2026-12-16): email + password with confirmation first** (V4 #72; works on dev with the built-in SMTP). Before launch: custom SMTP (Resend free tier) in Supabase. Google OAuth is a later follow-up. The API verifies Supabase ES256 tokens against the project JWKS (`crowdcomic.auth`) and requires a confirmed, non-banned profile. |
+| D3 | Sign-up method | Email+password (needs custom SMTP) / OAuth only / both | **Decided, revised 2026-12-16: Google sign-in is the main method; email + password (with confirmation) stays as a fallback, sent through Gmail SMTP** (free, ~500 emails/day). Why: least friction to join (one click, no password, no inbox round trip); no domain or paid SMTP needed, so it stays $0; fake accounts are harder because each needs a Google account; and Supabase links identities that share the same verified email, so switching or adding methods later loses no users. Email + password shipped in V4 (#72); Google is slice V4G. **Later, if the project shows potential:** buy a domain, switch SMTP to Resend, and brand/verify the Google consent screen. The API verifies Supabase ES256 tokens against the project JWKS (`crowdcomic.auth`) and requires a confirmed, non-banned profile; Google sign-ins arrive already confirmed. Owner setup: `docs/AUTH_SETUP.md`. |
 | D4 | Sock-puppet hardening | Email confirm only / + account age ≥ 1 h / + phone | Email confirm + Turnstile; add account age if abused |
 | D5 | Round with zero accepted ideas | Extend 24 h / AI continues autonomously / pause the comic | Extend once, then AI continues ("the story takes its own turn") |
 | D6 | Does a rejected idea consume the user's slot? | Yes / no | **No** for clear rule violations (lets users fix typos); **yes** after 3 rejections in a round |
