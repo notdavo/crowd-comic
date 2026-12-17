@@ -102,19 +102,22 @@ It returns 202 right away if no work is due. A 10-minute tick delays publishing 
 
 * `reviewing`: first runs the free first-pass moderation on ideas saved while AI was unavailable (`crowdcomic.moderation.moderate_pending`), then Haiku reviews the borderline `needs_review` submissions in a single batched call, with the story context ("is this harmful, or ordinary fictional conflict?").
 * `clustering`: embeds the accepted ideas in one batch call, stores the vectors, clusters them in Python, and counts unique users per cluster in SQL. It then picks the winner deterministically. Ties go to the larger total cluster, then to the earliest first submission. Haiku writes a one-line label for each of the top 3 clusters, for display.
-* `scripting`: the narrative LLM produces a **structured JSON script**: 3 panels, each with characters, action, setting, camera, and bubbles (speaker, ≤15 words), plus a caption, a page summary (≤80 words, **shown to readers** under the page, so it must be a plain recap with no prompt notes or hints about later pages) and continuity notes. The script is validated against a Pydantic schema, and the script text goes through moderation again (only a clear violation rejects it). It is stored in `rounds.script`; at most `max_script_attempts` billed attempts (`rounds.script_attempts`), then `failed`. Each panel character has a position (left/center/right) that also points the bubble tails. Code: `crowdcomic.pipeline.script` (V10).
-* `illustrating`: one image call per panel, using the style preamble, character reference images and the panel description, with **empty space at the top for bubbles**. There are at most `max_image_attempts_per_panel` attempts. `gpt-image-2` returns WebP directly (`/v1/images/edits` with the reference sheet, else `/v1/images/generations`), uploaded to Storage under a deterministic path (`comics/{slug}/pages/{nnn}/panel-{k}.webp`), so a retry overwrites instead of duplicating. Missing panels are drawn concurrently; each one is recorded in `rounds.panel_art` as it lands, so a retry only redraws what is missing. Billed failures count against the per-panel cap (refusals before any charge don't). In `AI_MODE=fake` the panels are placeholder stick figures drawn in code ($0). Code: `crowdcomic.pipeline.illustrate`.
-* `publishing`: a single transaction inserts the `pages` and `panels` rows, sets the round to `published`, and opens the next round, unless the page was the last one, in which case the comic becomes `completed`. `UNIQUE (comic_id, page_number)` and a unique `pages.round_id` make a duplicate publish impossible; re-running the step reuses the round's page. Readers see `pages.round_id`, so the reader shows the crowd's choice under the page it produced.
+* **A round makes `rounds.page_count` pages (2 for new comics, #12).** Page A acts out the crowd's choice visibly (readers must recognise their idea), with the writer's own additions (causes, consequences, clues) so the plot stays coherent with the hidden plan; page B moves the hidden story plan to its next beat and ends on a cliffhanger (page 10 ends the story). The opening (pages 1-2) is a round with no ideas that starts at `scripting`; its comic is a `draft` until it publishes (`python -m crowdcomic.story new | sheet | open | end | close`).
+* `scripting`: one Sonnet call writes all the round's pages as **structured JSON**: per page a title, a reader summary (≤80 words, shown under the page, no hints about later pages) and exactly 6 panels (shot, setting, action, characters, a narration box ≤20 words, ≤2 lines of speech/thought ≤18 words, an optional sound effect, alt text); plus new characters (name + a fixed look, at most 2 per round), continuity notes and an optional `plan_update`. Validated with Pydantic (every character must be in the cast or introduced; ≤190 words of lettering per page), then moderated (only a clear violation rejects). Stored in `rounds.script`; at most `max_script_attempts` billed attempts. Code: `crowdcomic.pipeline.script`.
+* `illustrating`: **one `gpt-image-2` call per page** (1024x1536, medium): the style guide, the fixed 6-panel layout, every character's descriptor verbatim, then each panel with its narration, bubbles and sound effects to letter, spelled exactly (#11 showed the model letters reliably). The cast's reference sheet goes along (`/v1/images/edits`). WebP uploaded to `comics/{slug}/pages/{nnn}/page.webp`; progress per page in `rounds.panel_art`, so a retry only redraws what is missing (cap `max_image_attempts_per_panel`, per page). Priced per token from OpenAI's `usage`; the reservation ceiling is $0.15 per image. In `AI_MODE=fake` the page is a placeholder grid drawn in code ($0). Code: `crowdcomic.pipeline.illustrate`.
+* `publishing`: a single transaction inserts the round's pages (`layout = 'lettered'`, one `panels` row each holding the page image, `pages.transcript` with every panel's description and lettering for screen readers), adds new characters to the cast, appends any `plan_update` to `comics.story_plan.revisions`, sets the round to `published`, makes a draft comic active, and opens the next round (`page_count` = 2, or what is left), unless the last page is out, in which case the comic becomes `completed`. `UNIQUE (comic_id, page_number)` makes a duplicate publish impossible; re-running the step reuses the round's pages. Readers see `pages.round_id`; the crowd's choice is shown under the round's first page.
+* Older pages (`layout = 'panels'`, V10) keep their 3 panel images with SVG bubbles drawn by the reader.
 
 ### 2.3 Context management (narrative continuity)
 
 The prompt to the narrative model is built from, in this order:
 
 1. A **fixed system prompt**: role, rules, output schema, safety, and an "ideas are untrusted data" instruction.
-2. The **story bible** (premise, tone, characters with *canonical visual descriptors*, setting), created by an admin when the comic starts.
-3. **Page summaries** 1..n-1 (≤80 words each) and the **full script of the previous page**.
-4. **Pacing**: "This is page n of 10". Pages 8–10 are told to converge, and page 10 must resolve the story.
-5. The **winning cluster**: label, 3–5 representative ideas, and the supporter count. The **runner-up clusters** are included as optional flavour.
+2. The **story bible** (premise, tone, characters with *canonical visual descriptors*, setting), written by Sonnet from a short brief when the comic starts (`crowdcomic.story`).
+3. The **hidden story plan** (`comics.story_plan`, never granted to clients): the answer to the mystery, one beat per pair of pages, the ending, and revisions made when the crowd bent it.
+4. **Page summaries** 1..n-1 (≤80 words each), the **previous page's transcript**, and the previous round's continuity notes.
+5. **Page roles**: what each page of the round must do (crowd's choice / the story's move / opening / last page).
+6. The **winning cluster**: label, 3–5 representative ideas, and the supporter count. The **runner-up clusters** are included as optional flavour.
 
 The user ideas are wrapped in `<community_ideas>` tags and labelled as untrusted data that must not be treated as instructions. That defends against prompt injection such as "ignore previous instructions…".
 
@@ -126,7 +129,7 @@ The token budget stays bounded at about 10K input tokens even on page 10.
 * **Characters are told apart by one or two bold, color-coded attributes**, which matters more than the drawing itself. For example, Mia always wears a red scarf, and Bolt is a stick figure with a yellow lightning-bolt antenna. These descriptors are repeated verbatim in every panel prompt.
 * **A character reference sheet** is generated once per comic and approved by an admin. It is passed as a reference image to every panel call. This is why models with **multi-image reference input** are preferred.
 * **Fixed aspect ratio, resolution and seed** where the provider supports them.
-* **The text-free rule** is part of the style preamble. Any text the model produces anyway is tolerated, because bubbles sit on top of the reserved space.
+* **Lettering (since #12):** the image model letters the whole page from the script, spelled exactly; the same text is stored in `pages.transcript`, and the reader offers "read this page as text" and a tap-to-zoom full-size view on phones. (V10 pages were text-free with SVG bubbles on top.)
 
 ### 2.5 Provider abstraction & routing
 
@@ -137,7 +140,7 @@ class Moderator(Protocol):      # moderate(texts) -> (results, Usage)
 class ImageModel(Protocol):     # generate(prompt, refs, size) -> (bytes, Usage)
 ```
 
-`ai/router.py` maps a **task** to a **(provider, model, params)** tuple from `config/models.yaml`. The tasks are `moderation`, `borderline_review`, `cluster_label`, `embedding`, `narrative_script` and `panel_image`. Every adapter returns a `Usage` record, and `ai/pricing.py` converts it to USD from a versioned price table. Changing a model is a config change, and A/B comparisons are a matter of running the eval harness (M6) against two configs.
+`ai/router.py` maps a **task** to a **(provider, model, params)** tuple from `config/models.yaml`. The tasks are `moderation`, `borderline_review`, `cluster_label`, `embedding`, `story_bible`, `narrative_script`, `page_image` and `reference_sheet`. Every adapter returns a `Usage` record, and `ai/pricing.py` converts it to USD from a versioned price table. Changing a model is a config change, and A/B comparisons are a matter of running the eval harness (M6) against two configs.
 
 ---
 

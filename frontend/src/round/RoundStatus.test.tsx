@@ -21,6 +21,7 @@ const NOW = Date.parse('2026-12-16T17:00:00Z')
 const round = (over: Partial<Round> = {}): Round => ({
   id: 'r1',
   target_page_number: 2,
+  page_count: 1,
   opens_at: '2026-12-16T00:00:00Z',
   closes_at: '2026-12-16T18:00:00Z',
   status: 'open',
@@ -153,5 +154,15 @@ describe('processingText', () => {
     ['failed', 'Page 4 is taking longer than usual.'],
   ])('%s', (status, title) => {
     expect(processingText(status, 4)[0]).toBe(title)
+  })
+
+  it.each([
+    ['closed', 'Round closed. Pages 4–5 are being made.'],
+    ['scripting', 'Writing pages 4–5…'],
+    ['illustrating', 'Drawing the next pages…'],
+    ['publishing', 'Pages 4–5 are almost here…'],
+    ['waiting_budget', 'Pages 4–5 are delayed.'],
+  ])('two pages: %s', (status, title) => {
+    expect(processingText(status, 4, 2)[0]).toBe(title)
   })
 })

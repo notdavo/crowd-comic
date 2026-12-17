@@ -12,6 +12,7 @@ const roundApi = vi.mocked(await import('./api'))
 const PROCESSING: Round = {
   id: 'r1',
   target_page_number: 2,
+  page_count: 1,
   opens_at: '2026-12-15T18:00:00Z',
   closes_at: '2026-12-16T18:00:00Z',
   status: 'scripting',
@@ -62,12 +63,21 @@ describe('CrowdChoice', () => {
     roundApi.fetchCrowdChoice.mockResolvedValue(GROUPS)
     renderChoice()
     expect(await screen.findByTestId('crowd-choice-label')).toHaveTextContent('Bolt and Mia find a hidden door')
-    expect(screen.getByTestId('crowd-choice-count')).toHaveTextContent('12 people suggested this. It becomes page 2.')
+    expect(screen.getByTestId('crowd-choice-count')).toHaveTextContent('12 people suggested this. It happens on page 2.')
     const runnerUps = screen.getByTestId('crowd-runner-ups')
     expect(runnerUps).toHaveTextContent('A storm darkens the lighthouse · 5 people')
     expect(runnerUps).toHaveTextContent('Bolt learns to bake bread · 1 person')
     expect(screen.queryByText(/vote/i)).toBeNull()
     expect(roundApi.fetchCrowdChoice).toHaveBeenCalledWith('r1')
+  })
+
+  it('says where a two-page round puts the idea', async () => {
+    roundApi.fetchCurrentRound.mockResolvedValue({ ...PROCESSING, target_page_number: 3, page_count: 2 })
+    roundApi.fetchCrowdChoice.mockResolvedValue(GROUPS)
+    renderChoice()
+    expect(await screen.findByTestId('crowd-choice-count')).toHaveTextContent(
+      '12 people suggested this. It happens on page 3, and the story moves on in page 4.',
+    )
     expect(screen.queryByTestId('your-idea-won')).toBeNull() // visitors: no "your idea"
   })
 

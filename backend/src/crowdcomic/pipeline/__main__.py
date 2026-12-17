@@ -2,7 +2,7 @@
 
     uv run python -m crowdcomic.pipeline tick [--round ID]
     uv run python -m crowdcomic.pipeline run ROUND_ID [--close-now]
-    uv run python -m crowdcomic.pipeline status ROUND_ID
+    uv run python -m crowdcomic.pipeline status ROUND_ID [--script]
 
 `run` repeats ticks for one round until it has nothing left to do (`published`, `no_ideas`,
 `waiting_budget`, `failed` or a backoff). `--close-now` ends the round's idea collection first.
@@ -34,7 +34,7 @@ MAX_RUN_TICKS = 12
 
 
 def _print(obj: Any) -> None:
-    print(json.dumps(obj, indent=2, default=str))
+    print(json.dumps(obj, indent=2, default=str, ensure_ascii=False))
 
 
 async def _main(args: argparse.Namespace) -> int:
@@ -66,7 +66,7 @@ async def _main(args: argparse.Namespace) -> int:
                                     where s.round_id = r.id) as ideas,
                                   (select count(*) from public.clusters c
                                     where c.round_id = r.id) as clusters,
-                                  script_attempts, panel_art
+                                  script_attempts, panel_art, page_count, script
                              from public.rounds r where id = %s""",
                         (round_id,),
                     )
@@ -75,8 +75,11 @@ async def _main(args: argparse.Namespace) -> int:
                     print("round not found", file=sys.stderr)
                     return 1
                 keys = ["status", "attempts", "last_error", "closes_at", "next_attempt_at"]
-                extra = ["ideas", "clusters", "script_attempts", "panel_art"]
-                _print(dict(zip([*keys, *extra], row, strict=True)))
+                extra = ["ideas", "clusters", "script_attempts", "panel_art", "page_count"]
+                out = dict(zip([*keys, *extra, "script"], row, strict=True))
+                if not args.script:
+                    out.pop("script")
+                _print(out)
                 return 0
 
             if args.cmd == "tick":
@@ -114,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--close-now", action="store_true", help="close its idea collection first")
     s = sub.add_parser("status", help="where a round stands")
     s.add_argument("round")
+    s.add_argument("--script", action="store_true", help="also print the stored script")
     args = parser.parse_args(argv)
     if sys.platform == "win32":  # psycopg's async driver needs a selector loop
         return asyncio.run(_main(args), loop_factory=asyncio.SelectorEventLoop)

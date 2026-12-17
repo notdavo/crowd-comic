@@ -43,5 +43,10 @@ def panel_path(slug: str, page_number: int, panel_index: int, ext: str = "png") 
     return f"{comic_prefix(slug)}/pages/{page_number:03d}/panel-{panel_index}.{ext}"
 
 
+def page_image_path(slug: str, page_number: int, ext: str = "webp") -> str:
+    """A lettered page: the whole page is one image."""
+    return f"{comic_prefix(slug)}/pages/{page_number:03d}/page.{ext}"
+
+
 def reference_sheet_path(slug: str, ext: str = "png") -> str:
     return f"{comic_prefix(slug)}/reference-sheet.{ext}"

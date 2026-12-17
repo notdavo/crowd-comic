@@ -24,6 +24,22 @@ export interface Panel {
   bubbles: Bubble[]
 }
 
+/** One line of a lettered page's text, in reading order. */
+export interface TranscriptLine {
+  kind: 'narration' | 'speech' | 'thought' | 'sfx'
+  speaker?: string
+  text: string
+}
+
+/** A lettered page's panel, as text: what the picture shows and every word lettered in it. */
+export interface TranscriptPanel {
+  panel: number
+  description: string
+  lines: TranscriptLine[]
+}
+
+export type PageLayout = 'panels' | 'lettered'
+
 export interface Page {
   id: string
   page_number: number
@@ -31,9 +47,34 @@ export interface Page {
   /** A short recap of what happens on the page, for readers. */
   summary: string
   published_at: string | null
-  /** The round whose winning idea became this page; null for pages written by hand (page 1). */
+  /** The round that made this page; null for pages written by hand. */
   round_id: string | null
+  /** True when this page acts out that round's winning idea (a round's first page). */
+  from_crowd: boolean
+  /** 'panels': panel images + SVG bubbles. 'lettered': one page image with the text drawn in. */
+  layout: PageLayout
+  /** Lettered pages: the page as text, for screen readers and the "read as text" view. */
+  transcript: TranscriptPanel[]
   panels: Panel[]
+}
+
+const LINE_KINDS: readonly string[] = ['narration', 'speech', 'thought', 'sfx'] satisfies TranscriptLine['kind'][]
+
+/** Keep only well-formed transcript entries (the column is free-form JSON). */
+export function parseTranscript(raw: unknown): TranscriptPanel[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((p): TranscriptPanel[] => {
+    if (!p || typeof p !== 'object') return []
+    const { panel, description, lines } = p as Record<string, unknown>
+    if (typeof panel !== 'number' || typeof description !== 'string') return []
+    const ok = (Array.isArray(lines) ? lines : []).flatMap((l): TranscriptLine[] => {
+      if (!l || typeof l !== 'object') return []
+      const { kind, speaker, text } = l as Record<string, unknown>
+      if (typeof kind !== 'string' || !LINE_KINDS.includes(kind) || typeof text !== 'string') return []
+      return [{ kind: kind as TranscriptLine['kind'], text, ...(typeof speaker === 'string' && speaker ? { speaker } : {}) }]
+    })
+    return [{ panel, description, lines: ok }]
+  })
 }
 
 export interface PageSummary {
@@ -97,7 +138,7 @@ export async function fetchPage(comicId: string, pageNumber?: number): Promise<P
   let q = sb
     .from('pages')
     .select(
-      'id, page_number, caption, summary, published_at, round_id, panels(id, panel_index, image_path, width, height, bubbles, alt_text)',
+      'id, page_number, caption, summary, published_at, round_id, layout, transcript, rounds(target_page_number), panels(id, panel_index, image_path, width, height, bubbles, alt_text)',
     )
     .eq('comic_id', comicId)
     .eq('is_published', true)
@@ -117,6 +158,9 @@ export async function fetchPage(comicId: string, pageNumber?: number): Promise<P
     summary: data.summary,
     published_at: data.published_at,
     round_id: data.round_id,
+    from_crowd: data.rounds?.target_page_number === data.page_number,
+    layout: data.layout === 'lettered' ? 'lettered' : 'panels',
+    transcript: parseTranscript(data.transcript),
     panels: data.panels.map((p) => ({
       id: p.id,
       panel_index: p.panel_index,

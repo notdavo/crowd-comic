@@ -54,7 +54,7 @@ test('a visitor sees the crowd’s choice once the round is grouped', async ({ p
   const choice = page.getByRole('region', { name: "The crowd's choice" })
   await expect(choice).toBeVisible()
   await expect(choice.getByTestId('crowd-choice-label')).toHaveText('Bolt and Mia find a hidden door')
-  await expect(choice.getByTestId('crowd-choice-count')).toHaveText('12 people suggested this. It becomes page 2.')
+  await expect(choice.getByTestId('crowd-choice-count')).toHaveText('12 people suggested this. It happens on page 2.')
   await expect(choice.getByTestId('crowd-runner-ups')).toContainText('A storm darkens the lighthouse · 5 people')
   await expect(page.getByTestId('round-status')).toHaveAttribute('data-phase', 'processing')
   // The idea box is gone once the round is closed.

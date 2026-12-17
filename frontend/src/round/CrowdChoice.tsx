@@ -46,7 +46,8 @@ export function CrowdChoice({ comicId }: { comicId: string }) {
         {winner.label}
       </p>
       <p className="text-sm text-stone-700" data-testid="crowd-choice-count">
-        {people(winner.unique_user_count)} suggested this. It becomes page {r.target_page_number}.
+        {people(winner.unique_user_count)} suggested this. It happens on page {r.target_page_number}
+        {r.page_count > 1 ? `, and the story moves on in page ${r.target_page_number + 1}` : ''}.
       </p>
       <YourIdea roundId={r.id} groups={choice.data} />
       {others.length > 0 && (

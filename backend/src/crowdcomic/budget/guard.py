@@ -85,7 +85,7 @@ class BudgetGuard:
             )
         s = Settlement(
             cost_usd=cost,
-            input_tokens=usage.input_tokens,
+            input_tokens=usage.input_tokens + usage.image_input_tokens,
             output_tokens=usage.output_tokens,
             images=usage.images,
             latency_ms=elapsed(),

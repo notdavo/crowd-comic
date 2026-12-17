@@ -15,6 +15,7 @@ const roundApi = vi.mocked(await import('../round/api'))
 const ROUND: Round = {
   id: 'r1',
   target_page_number: 2,
+  page_count: 1,
   opens_at: '2026-12-16T00:00:00Z',
   closes_at: new Date(Date.now() + 3_600_000).toISOString(),
   status: 'open',

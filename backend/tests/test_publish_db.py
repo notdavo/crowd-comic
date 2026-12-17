@@ -1,9 +1,12 @@
-"""V10 (#78) against a real Postgres, with fake AI ($0) and in-memory Storage: a closed round
-goes all the way to a published page that anon can read, the next round opens, publishing is
-idempotent, the last page completes the comic, and the attempt caps hold."""
+"""V10 (#78) + lettered pages (#12) against a real Postgres, with fake AI ($0) and in-memory
+Storage: a closed round goes all the way to two published lettered pages that anon can read, the
+next round opens, publishing is idempotent, the last page completes the comic, the attempt caps
+hold, and a new comic starts from its opening round and goes live with it."""
 
 import dataclasses
 import json
+import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -18,6 +21,8 @@ from crowdcomic.db.submissions import PgSubmissions
 from crowdcomic.pipeline.store import PgPipeline
 from crowdcomic.pipeline.tick import Pipeline
 from crowdcomic.storage import MemoryStorage
+from crowdcomic.story import genesis
+from crowdcomic.story import store as story_db
 from tests.conftest import FakeLedger, FakeSettingsReader
 from tests.test_pipeline_db import World, pool, world  # noqa: F401 (fixtures)
 
@@ -63,17 +68,24 @@ async def run(p: Pipeline, w: World, limit: int = 10) -> list[str]:
     return steps
 
 
-def to_scripting(w: World) -> None:
+def to_scripting(w: World, pages: int = 2) -> None:
+    w.sql("update public.rounds set page_count = %s where id = %s", (pages, w.round_id))
     w.idea("The robot finds a secret door in the lighthouse")
     w.idea("Bolt opens the secret door")
     w.close()
 
 
-async def test_a_round_becomes_a_published_page_that_anyone_can_read(
+def as_anon(c: psycopg.Connection) -> None:
+    c.execute("select set_config('request.jwt.claims', %s, true)", ('{"role":"anon"}',))
+    c.execute("set local role anon")
+
+
+async def test_a_round_becomes_two_lettered_pages_that_anyone_can_read(
     pool: AsyncConnectionPool,  # noqa: F811
     world: World,  # noqa: F811
 ) -> None:
     w = world
+    w.sql("update public.rounds set page_count = 2 where id = %s", (w.round_id,))
     for i in range(12):
         w.idea(f"Bolt the robot finds a secret door number {i}")
     for i in range(6):
@@ -95,57 +107,83 @@ async def test_a_round_becomes_a_published_page_that_anyone_can_read(
     status, attempts, err, lease, *_ = w.round()
     assert (status, attempts, err, lease) == ("published", 0, None, None)
 
-    # Three panels uploaded at deterministic paths.
-    paths = sorted(p for p in assets.files if "/pages/002/" in p)
-    assert [p.rsplit("/", 1)[1] for p in paths] == ["panel-1.png", "panel-2.png", "panel-3.png"]
+    # One portrait image per page, at deterministic paths.
+    paths = sorted(p for p in assets.files if "/pages/00" in p and p.endswith("page.png"))
+    assert [p.split("/pages/")[1] for p in paths] == ["002/page.png", "003/page.png"]
 
     # Public read, exactly as the reader does it (anon, named columns).
     with psycopg.connect(w.url) as c, c.transaction(force_rollback=True):
-        c.execute("select set_config('request.jwt.claims', %s, true)", ('{"role":"anon"}',))
-        c.execute("set local role anon")
-        [(page_id, caption, summary, round_id)] = c.execute(
-            """select id, caption, summary, round_id from public.pages
-                where comic_id = %s and page_number = 2""",
+        as_anon(c)
+        pages = c.execute(
+            """select id, page_number, caption, summary, round_id, layout, transcript
+                 from public.pages where comic_id = %s and page_number >= 2
+                order by page_number""",
             (w.comic_id,),
         ).fetchall()
         panels = c.execute(
-            """select panel_index, image_path, width, height, bubbles, alt_text
-                 from public.panels where page_id = %s order by panel_index""",
-            (page_id,),
+            """select page_id, panel_index, image_path, width, height, bubbles, alt_text
+                 from public.panels where page_id = any(%s) order by image_path""",
+            ([p[0] for p in pages],),
         ).fetchall()
         [(label,)] = c.execute(
-            "select label from public.clusters where round_id = %s and rank = 1", (round_id,)
+            "select label from public.clusters where round_id = %s and rank = 1", (w.round_id,)
         ).fetchall()
-    assert round_id == w.round_id and caption == "Page 2"
-    assert "bolt the robot finds a secret" in summary.lower()
-    assert [p[0] for p in panels] == [1, 2, 3] and [p[1] for p in panels] == paths
-    assert all((p[2], p[3]) == (1024, 1024) for p in panels)
-    assert panels[0][4][0]["speaker"] and panels[0][4][0]["anchor_x"] in (0.25, 0.5, 0.75)
-    assert label.startswith("Fake label")
+        [(count, phase)] = c.execute(
+            "select page_count, phase from public.public_rounds where id = %s", (w.round_id,)
+        ).fetchall()
+    assert [(p[1], p[2], p[4], p[5]) for p in pages] == [
+        (2, "Page 2", w.round_id, "lettered"),
+        (3, "Page 3", w.round_id, "lettered"),
+    ]
+    assert "bolt the robot finds a secret" in pages[0][3].lower()
+    transcript = pages[0][6]
+    assert [t["panel"] for t in transcript] == [1, 2, 3, 4, 5, 6]
+    assert transcript[0]["lines"][0] == {"kind": "narration", "text": "Page 2, panel 1."}
+    assert [(p[1], p[2], p[3], p[4], p[5]) for p in panels] == [
+        (1, paths[0], 1024, 1536, []),
+        (1, paths[1], 1024, 1536, []),
+    ]
+    assert panels[0][6].startswith("Comic page 2, \u201cPage 2\u201d, in six panels.")
+    assert label.startswith("Fake label") and (count, phase) == (2, "completed")
 
-    # The next round is open for page 3.
+    # The next round is open for pages 4-5.
     rounds = w.sql(
-        """select target_page_number, status::text from public.rounds
+        """select target_page_number, page_count, status::text from public.rounds
             where comic_id = %s order by target_page_number""",
         (w.comic_id,),
     )
-    assert rounds == [(2, "published"), (3, "open")]
+    assert rounds == [(2, 2, "published"), (4, 2, "open")]
     used = w.sql(
         "select task, count(*) from public.ai_usage where round_id = %s group by task",
         (w.round_id,),
     )
-    assert dict(used)["narrative_script"] == 1 and dict(used)["panel_image"] == 3
+    assert dict(used)["narrative_script"] == 1 and dict(used)["page_image"] == 2
     # Nothing left to do for this round.
     assert (await make(pool, assets).tick(only_round=w.round_id)).outcome == "idle"
 
 
-async def test_publishing_twice_makes_one_page(
+async def test_publishing_twice_makes_the_same_pages(
     pool: AsyncConnectionPool,  # noqa: F811
     world: World,  # noqa: F811
 ) -> None:
+    class Twist:
+        async def complete(self, **kw: Any) -> Any:
+            from crowdcomic.ai.fake import FakeText
+
+            res = await FakeText().complete(**kw)
+            if (kw.get("schema") or {}).get("title") == "round_script":
+                data = json.loads(res.text)
+                data["new_characters"] = [
+                    {"name": "Keeper", "personality": "Gruff.", "look": "tall, grey beard"}
+                ]
+                data["pages"][1]["panels"][0]["characters"].append("Keeper")
+                data["plan_update"] = "The keeper now guards the door."
+                return dataclasses.replace(res, text=json.dumps(data))
+            return res
+
     to_scripting(world)
     assets = storage(world)
-    p = make(pool, assets)
+    p = make(pool, assets, fake_ai(pool, text=Twist()))
     await run(p, world, limit=5)  # up to publishing
     assert world.round()[0] == "publishing"
     store = PgPipeline(pool)
@@ -166,10 +204,17 @@ async def test_publishing_twice_makes_one_page(
                   (select count(*) from public.panels pa join public.pages pg on pg.id = pa.page_id
                     where pg.round_id = %(r)s),
                   (select count(*) from public.rounds
-                    where comic_id = %(c)s and status = 'open')""",
+                    where comic_id = %(c)s and status = 'open'),
+                  (select count(*) from public.characters
+                    where comic_id = %(c)s and name = 'Keeper'),
+                  (select jsonb_array_length(story_plan->'revisions') from public.comics
+                    where id = %(c)s)""",
         {"r": world.round_id, "c": world.comic_id},
     )
-    assert counts == [(1, 3, 1)]
+    assert counts == [(2, 2, 1, 1, 1)]
+    [(plan,)] = world.sql("select story_plan from public.comics where id = %s", (world.comic_id,))
+    assert plan["revisions"][0]["change"] == "The keeper now guards the door."
+    assert plan["revisions"][0]["pages"] == "2-3"
 
 
 def _report() -> Any:
@@ -182,7 +227,7 @@ async def test_the_last_page_completes_the_comic(
     pool: AsyncConnectionPool,  # noqa: F811
     world: World,  # noqa: F811
 ) -> None:
-    world.sql("update public.comics set max_pages = 2 where id = %s", (world.comic_id,))
+    world.sql("update public.comics set max_pages = 3 where id = %s", (world.comic_id,))
     to_scripting(world)
     seen: list[str] = []
 
@@ -195,7 +240,7 @@ async def test_the_last_page_completes_the_comic(
 
     await run(make(pool, storage(world), fake_ai(pool, text=Spy())), world)
     assert world.round()[0] == "published"
-    assert any("LAST page" in s for s in seen)
+    assert any("Page 3: THE STORY'S MOVE" in s and "LAST page" in s for s in seen)
     assert world.sql("select status::text from public.comics where id = %s", (world.comic_id,)) == [
         ("completed",)
     ]
@@ -203,6 +248,20 @@ async def test_the_last_page_completes_the_comic(
         "select count(*) from public.rounds where comic_id = %s and status = 'open'",
         (world.comic_id,),
     ) == [(0,)]
+
+
+async def test_one_page_left_opens_a_one_page_round(
+    pool: AsyncConnectionPool,  # noqa: F811
+    world: World,  # noqa: F811
+) -> None:
+    world.sql("update public.comics set max_pages = 4 where id = %s", (world.comic_id,))
+    to_scripting(world)
+    await run(make(pool, storage(world)), world)
+    assert world.sql(
+        """select target_page_number, page_count from public.rounds
+            where comic_id = %s and status = 'open'""",
+        (world.comic_id,),
+    ) == [(4, 1)]
 
 
 async def test_a_bad_script_is_retried_then_the_round_gives_up(
@@ -214,9 +273,9 @@ async def test_a_bad_script_is_retried_then_the_round_gives_up(
             from crowdcomic.ai.fake import FakeText
 
             res = await FakeText().complete(**kw)
-            if (kw.get("schema") or {}).get("title") == "page_script":
+            if (kw.get("schema") or {}).get("title") == "round_script":
                 data = json.loads(res.text)
-                data["panels"] = data["panels"][:2]  # one panel short
+                data["pages"] = data["pages"][:1]  # one page short
                 return dataclasses.replace(res, text=json.dumps(data))
             return res
 
@@ -236,7 +295,7 @@ async def test_a_bad_script_is_retried_then_the_round_gives_up(
     assert attempts == 2 and "no usable script" in err
 
 
-async def test_illustrating_resumes_and_only_redraws_missing_panels(
+async def test_illustrating_resumes_and_only_redraws_missing_pages(
     pool: AsyncConnectionPool,  # noqa: F811
     world: World,  # noqa: F811
 ) -> None:
@@ -246,9 +305,9 @@ async def test_illustrating_resumes_and_only_redraws_missing_panels(
 
     class Flaky:
         async def generate(self, **kw: Any) -> Any:
-            n = int(kw["prompt"].split("Comic panel ", 1)[1][0])
+            n = int(kw["prompt"].split('Narration box: "Page ', 1)[1][0])
             calls.append(n)
-            if n == 2 and calls.count(2) == 1:
+            if n == 3 and calls.count(3) == 1:
                 raise RuntimeError("provider hiccup")
             return await FakeImage().generate(**kw)
 
@@ -258,15 +317,14 @@ async def test_illustrating_resumes_and_only_redraws_missing_panels(
     steps = await run(p, world)
     assert steps[-1] == "illustrating->illustrating"
     [(art,)] = world.sql("select panel_art from public.rounds where id = %s", (world.round_id,))
-    assert art["1"]["path"] and art["3"]["path"] and "path" not in art["2"]
-    assert art["2"]["attempts"] == 1
+    assert art["2"]["path"] and "path" not in art["3"] and art["3"]["attempts"] == 1
     world.sql("update public.rounds set next_attempt_at = null where id = %s", (world.round_id,))
     steps = await run(p, world)
     assert steps == ["illustrating->publishing", "publishing->published"]
-    assert sorted(calls) == [1, 2, 2, 3]  # panels 1 and 3 were not drawn twice
+    assert sorted(calls) == [2, 3, 3]  # page 2 was not drawn twice
 
 
-async def test_a_panel_that_keeps_failing_fails_the_round(
+async def test_a_page_that_keeps_failing_fails_the_round(
     pool: AsyncConnectionPool,  # noqa: F811
     world: World,  # noqa: F811
 ) -> None:
@@ -313,34 +371,105 @@ async def test_without_storage_the_round_waits_with_a_clear_error(
     assert "storage not configured" in world.round()[2]
 
 
-def test_clients_cannot_read_round_internals(conn: psycopg.Connection) -> None:
-    conn.execute("select set_config('request.jwt.claims', %s, true)", ('{"role":"anon"}',))
-    conn.execute("set local role anon")
+async def test_a_new_comic_starts_hidden_and_goes_live_with_its_opening(
+    pool: AsyncConnectionPool,  # noqa: F811
+    world: World,  # noqa: F811
+) -> None:
+    bible = await genesis.write_bible(fake_ai(pool), "a cozy lighthouse mystery")
+    comic_id = await story_db.create_draft(pool, bible)
+    try:
+        [(slug_, status, plan)] = world.sql(
+            "select slug, status::text, story_plan from public.comics where id = %s", (comic_id,)
+        )
+        assert slug_.startswith("the-fake-lighthouse") and status == "draft"
+        assert plan["answer"] == "The seagulls stole the bulb." and plan["revisions"] == []
+        with psycopg.connect(world.url) as c, c.transaction(force_rollback=True):
+            as_anon(c)
+            assert c.execute(
+                "select count(*) from public.comics where id = %s", (comic_id,)
+            ).fetchall() == [(0,)]
+
+        assets = MemoryStorage({})
+        round_id = await story_db.open_opening(pool, comic_id, datetime.now(UTC))
+        assert await story_db.open_opening(pool, comic_id, datetime.now(UTC)) == round_id
+        p = make(pool, assets)
+        steps = []
+        for _ in range(5):
+            report = await p.tick(only_round=round_id)
+            steps.append(f"{report.step}->{report.status}")
+            if report.status == "published":
+                break
+        assert steps == [
+            "scripting->illustrating",
+            "illustrating->publishing",
+            "publishing->published",
+        ]
+        assert world.sql(
+            """select (select status::text from public.comics where id = %(c)s),
+                      (select array_agg(page_number order by page_number) from public.pages
+                        where comic_id = %(c)s and is_published),
+                      (select array_agg(target_page_number || ':' || page_count || ':' || status
+                                        order by target_page_number)
+                         from public.rounds where comic_id = %(c)s)""",
+            {"c": comic_id},
+        ) == [("active", [1, 2], ["1:2:published", "3:2:open"])]
+        assert len(assets.files) == 2
+
+        # Ending it: completed, its pages stay, the open round is cancelled and reads as done.
+        assert await story_db.end_comic(pool, comic_id) == 1
+        with psycopg.connect(world.url) as c, c.transaction(force_rollback=True):
+            as_anon(c)
+            rows = c.execute(
+                """select status::text, phase from public.public_rounds
+                    where comic_id = %s order by target_page_number""",
+                (comic_id,),
+            ).fetchall()
+            [(cstatus,)] = c.execute(
+                "select status::text from public.comics where id = %s", (comic_id,)
+            ).fetchall()
+        assert rows == [("published", "completed"), ("cancelled", "completed")]
+        assert cstatus == "completed"
+    finally:
+        world.sql("delete from public.comics where id = %s", (comic_id,))
+
+
+async def test_close_ends_idea_collection_now(
+    pool: AsyncConnectionPool,  # noqa: F811
+    world: World,  # noqa: F811
+) -> None:
+    assert await story_db.close_round(pool, world.round_id)
+    report = await make(pool, storage(world)).tick(only_round=world.round_id)
+    assert report.closed == [str(world.round_id)]
+    assert not await story_db.close_round(pool, uuid.uuid4())
+
+
+def test_clients_cannot_read_round_internals_or_the_plan(conn: psycopg.Connection) -> None:
+    as_anon(conn)
     for sql in (
         "select script from public.rounds",
         "select panel_art from public.rounds",
         "select script_attempts from public.rounds",
+        "select story_plan from public.comics",
+        "select story_bible from public.comics",
     ):
         conn.execute("savepoint s")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(sql)
         conn.execute("rollback to savepoint s")
-    # pages.round_id is public now (the reader links a page to the crowd's choice).
-    conn.execute("select round_id from public.pages")
+    # What the reader needs is public.
+    conn.execute("select round_id, layout, transcript from public.pages")
+    conn.execute("select page_count from public.rounds")
 
 
-def test_a_round_can_make_only_one_page(conn: psycopg.Connection) -> None:
+def test_a_round_can_make_two_pages(conn: psycopg.Connection) -> None:
     from tests.test_comics_db import seed_as, slug
 
     res = seed_as(conn, slug())
-    conn.execute(
-        """insert into public.pages (comic_id, page_number, round_id, summary)
-           values (%s, 2, %s, 's')""",
-        (res.comic_id, res.round_id),
-    )
-    with pytest.raises(psycopg.errors.UniqueViolation):
+    for n in (2, 3):
         conn.execute(
             """insert into public.pages (comic_id, page_number, round_id, summary)
-               values (%s, 3, %s, 's')""",
-            (res.comic_id, res.round_id),
+               values (%s, %s, %s, 's')""",
+            (res.comic_id, n, res.round_id),
         )
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("update public.rounds set page_count = 3 where id = %s", (res.round_id,))

@@ -33,6 +33,9 @@ const PAGE: Page = {
   summary: 'Mia hears a voice; Bolt falls from the sky.',
   published_at: '2026-12-16T00:00:00Z',
   round_id: null,
+  from_crowd: false,
+  layout: 'panels',
+  transcript: [],
   panels: [1, 2, 3].map((n) => ({
     id: `panel-${n}`,
     panel_index: n,
@@ -92,7 +95,7 @@ describe('ComicReader', () => {
 
   it('says which crowd choice a page was made from', async () => {
     api.fetchCurrentComic.mockResolvedValue(COMIC)
-    api.fetchPage.mockResolvedValue({ ...pageN(2), round_id: 'r2' })
+    api.fetchPage.mockResolvedValue({ ...pageN(2), round_id: 'r2', from_crowd: true })
     roundApi.fetchCrowdChoice.mockResolvedValue([
       { rank: 1, label: 'Bolt finds a secret door', unique_user_count: 4, idea_count: 5 },
     ])
@@ -100,6 +103,58 @@ describe('ComicReader', () => {
     const origin = await screen.findByTestId('page-origin')
     expect(origin).toHaveTextContent('The crowd chose: Bolt finds a secret door · 4 people suggested it')
     expect(roundApi.fetchCrowdChoice).toHaveBeenCalledWith('r2')
+  })
+
+  it("the story's own page of a round has no crowd choice", async () => {
+    api.fetchCurrentComic.mockResolvedValue(COMIC)
+    api.fetchPage.mockResolvedValue({ ...pageN(3), round_id: 'r2', from_crowd: false })
+    renderReader()
+    await screen.findByTestId('comic-page')
+    expect(screen.queryByTestId('page-origin')).not.toBeInTheDocument()
+  })
+
+  it('a lettered page is one image that zooms, with its text below', async () => {
+    const lettered: Page = {
+      ...pageN(3),
+      layout: 'lettered',
+      panels: [
+        {
+          id: 'pg3',
+          panel_index: 1,
+          image_url: 'https://x.supabase.co/page.webp',
+          width: 1024,
+          height: 1536,
+          alt_text: 'Comic page 3, in six panels. The full text of the page follows.',
+          bubbles: [],
+        },
+      ],
+      transcript: [
+        {
+          panel: 1,
+          description: 'Mia at the door.',
+          lines: [
+            { kind: 'narration', text: 'Midnight.' },
+            { kind: 'speech', speaker: 'Mia', text: 'Who is there?' },
+            { kind: 'sfx', text: 'KNOCK' },
+          ],
+        },
+      ],
+    }
+    api.fetchCurrentComic.mockResolvedValue(COMIC)
+    api.fetchPage.mockResolvedValue(lettered)
+    renderReader()
+    const open = await screen.findByRole('button', { name: 'Page 3, “Caption 3”: open full size' })
+    expect(screen.queryAllByTestId('panel')).toHaveLength(0)
+    expect(within(open).getByRole('img')).toHaveAttribute('src', 'https://x.supabase.co/page.webp')
+    await userEvent.click(open)
+    // jsdom has no modal dialogs, so the viewer counts as hidden there.
+    expect(within(screen.getByTestId('page-zoom')).getByRole('button', { name: 'Close', hidden: true })).toBeInTheDocument()
+    const text = screen.getByTestId('page-transcript')
+    expect(text).toHaveTextContent('Panel 1')
+    expect(text).toHaveTextContent('Mia at the door.')
+    expect(text).toHaveTextContent('Midnight.')
+    expect(text).toHaveTextContent('Mia says: Who is there?')
+    expect(text).toHaveTextContent('Sound: KNOCK')
   })
 
   it('hand-written pages have no crowd choice', async () => {
@@ -115,6 +170,7 @@ describe('ComicReader', () => {
     const round = (id: string, n: number, phase: 'open' | 'processing', status: string) => ({
       id,
       target_page_number: n,
+      page_count: 1,
       opens_at: '2026-12-16T18:00:00Z',
       closes_at: '2099-12-17T18:00:00Z',
       status,
@@ -129,7 +185,7 @@ describe('ComicReader', () => {
     expect(screen.getByTestId('page-label')).toHaveTextContent('Page 1 of 10')
 
     // The tick publishes page 2 and opens the round for page 3; the reader's next poll sees it.
-    api.fetchPage.mockResolvedValue({ ...pageN(2), round_id: 'r2' })
+    api.fetchPage.mockResolvedValue({ ...pageN(2), round_id: 'r2', from_crowd: true })
     roundApi.fetchCurrentRound.mockResolvedValue(round('r3', 3, 'open', 'open'))
     await act(() => qc.invalidateQueries({ queryKey: ['round', 'c1'] }))
     expect(await screen.findByText(/Page 2 of 10/)).toBeInTheDocument()
