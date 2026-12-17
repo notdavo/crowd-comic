@@ -22,6 +22,8 @@ const ROUND = {
   phase: 'open',
 }
 
+const PAGE = { id: 'p1', page_number: 1, caption: 'The broadcast', published_at: '2026-12-16T00:00:00Z', panels: [] }
+
 function rest(route: Route, row: unknown) {
   const wantsObject = (route.request().headers()['accept'] ?? '').includes('vnd.pgrst.object')
   return route.fulfill({ json: wantsObject ? row : row ? [row] : [] })
@@ -59,7 +61,10 @@ async function mockBackend(page: Page) {
     const url = new URL(route.request().url())
     if (url.pathname.endsWith('/comics')) return rest(route, COMIC)
     if (url.pathname.endsWith('/public_rounds')) return rest(route, ROUND)
-    if (url.pathname.endsWith('/pages')) return rest(route, null)
+    if (url.pathname.endsWith('/pages')) {
+      const isIndex = !(url.searchParams.get('select') ?? '').includes('bubbles')
+      return isIndex ? route.fulfill({ json: [PAGE] }) : rest(route, PAGE)
+    }
     return route.fulfill({ json: [] })
   })
   await page.route(`${SUPABASE}/auth/v1/token?grant_type=password`, (route) =>
@@ -76,6 +81,10 @@ test('a visitor signs in from the locked box and sends one idea', async ({ page 
 
   const box = page.getByTestId('idea-form')
   await expect(box).toHaveAttribute('data-state', 'locked')
+  // Read first, then suggest: the box comes after the comic page.
+  const comicBox = await page.getByTestId('comic-page').boundingBox()
+  const ideaBox = await box.boundingBox()
+  expect(ideaBox!.y).toBeGreaterThan(comicBox!.y + comicBox!.height - 1)
   await box.getByRole('link', { name: 'Sign in to suggest an idea' }).click()
   await expect(page).toHaveURL(/\/signin\?next=%2Fc%2Fsignal-lost$/)
 
