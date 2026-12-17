@@ -1,1 +1,1 @@
-"""Placeholder: built in a later slice (see docs/ARCHITECTURE.md)."""
+"""The round pipeline: the tick state machine and its steps (V9 #77: close, review, cluster)."""

@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "CrowdComic backend: API, pipeline, AI adapters, budget guard"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.22.0",
     "fastapi>=0.168.1",
     "httpx>=0.29.0",
+    "numpy>=2.5.5",
     "psycopg[binary,pool]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
@@ -47,3 +49,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 markers = ["integration: needs a real Postgres (DATABASE_URL); skipped when it is not set"]
+
+[tool.uv]
+# Windows Smart App Control blocks newer jiter wheels (an anthropic SDK dependency); 0.10 loads.
+constraint-dependencies = ["jiter<0.11; sys_platform == 'win32'"]

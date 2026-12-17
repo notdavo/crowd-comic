@@ -13,6 +13,8 @@ from crowdcomic.budget.ledger import BudgetLedger, PgBudgetLedger
 from crowdcomic.db.app_settings import PgAppSettings, SettingsReader
 from crowdcomic.db.submissions import PgSubmissions, SubmissionRepo
 from crowdcomic.db.users import PgUsers, UserRecord, UserRepo
+from crowdcomic.pipeline.store import PgPipeline
+from crowdcomic.pipeline.tick import Pipeline
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +60,11 @@ def get_ai(
     """The guarded AI facade: the only way an endpoint can reach a model."""
     adapters: Adapters = request.app.state.adapters
     return build_ai(request.app.state.settings, ledger, router, adapters)
+
+
+def get_pipeline(request: Request, ai: Annotated[AI, Depends(get_ai)]) -> Pipeline:
+    pool = _require_pool(request)
+    return Pipeline(PgPipeline(pool), PgSubmissions(pool), ai, PgAppSettings(pool))
 
 
 def get_verifier(request: Request) -> TokenVerifier:

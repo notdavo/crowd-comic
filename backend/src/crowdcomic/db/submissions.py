@@ -31,6 +31,8 @@ class SubmissionRecord:
     created_at: datetime
     # Moderation reason code, only for a rejected idea.
     reason: str | None = None
+    # Rank of the idea's group once the round is clustered (V9); 1 = the crowd's choice.
+    cluster_rank: int | None = None
 
 
 @dataclass(frozen=True)
@@ -75,7 +77,9 @@ class SubmissionRepo(Protocol):
 
     async def get_mine(self, round_id: uuid.UUID, user_id: uuid.UUID) -> Mine: ...
 
-    async def pending_moderation(self, limit: int) -> list[PendingIdea]: ...
+    async def pending_moderation(
+        self, limit: int, round_id: uuid.UUID | None = None
+    ) -> list[PendingIdea]: ...
 
     async def record_verdict(self, submission_id: uuid.UUID, verdict: Verdict) -> bool: ...
 
@@ -113,7 +117,10 @@ select r.status = 'open' and now() < r.closes_at as is_open,
 """
 
 _MINE = f"""
-select {_COLS}, (count(*) filter (where status = 'rejected') over ())::int as rejections
+select {_COLS},
+       (select c.rank::int from public.clusters c where c.id = submissions.cluster_id)
+         as cluster_rank,
+       (count(*) filter (where status = 'rejected') over ())::int as rejections
   from public.submissions
  where round_id = %s and user_id = %s
  order by (status <> 'rejected') desc, created_at desc
@@ -178,14 +185,17 @@ class PgSubmissions:
         rejections = int(row.pop("rejections"))
         return Mine(record=SubmissionRecord(**row), rejections=rejections)
 
-    async def pending_moderation(self, limit: int) -> list[PendingIdea]:
+    async def pending_moderation(
+        self, limit: int, round_id: uuid.UUID | None = None
+    ) -> list[PendingIdea]:
         async with self._pool.connection() as conn:
             cur = conn.cursor(row_factory=class_row(PendingIdea))
             await cur.execute(
                 """select id, round_id, body from public.submissions
                     where status = 'needs_review' and moderated_at is null
-                    order by created_at limit %s""",
-                (limit,),
+                      and (%(r)s::uuid is null or round_id = %(r)s::uuid)
+                    order by created_at limit %(limit)s""",
+                {"r": round_id, "limit": limit},
             )
             return await cur.fetchall()
 

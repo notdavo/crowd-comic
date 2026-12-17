@@ -42,6 +42,8 @@ export interface Submission {
   created_at: string
   reason: string | null
   attempts_left: number
+  /** After the round closes: rank of the group this idea joined (1 = the crowd's choice). */
+  cluster_rank?: number | null
 }
 
 export class ApiError extends Error {

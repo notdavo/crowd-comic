@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
-import { fetchCurrentRound, type Round } from './api'
+import { fetchCrowdChoice, fetchCurrentRound, type Round } from './api'
 import { measureOffset } from './clock'
 
 export const roundKey = (comicId: string | undefined) => ['round', comicId] as const
@@ -39,4 +39,20 @@ export function useServerOffset(enabled = true): number {
     retry: 1,
   })
   return q.data?.offsetMs ?? 0
+}
+
+export const crowdChoiceKey = (roundId: string | undefined, status: string | undefined) =>
+  ['crowdChoice', roundId, status] as const
+
+/**
+ * The top groups of ideas for a round. Keyed on the round's status too, so the reader looks again
+ * when the pipeline moves on (the groups appear once clustering is done).
+ */
+export function useCrowdChoice(roundId: string | undefined, status: string | undefined) {
+  return useQuery({
+    queryKey: crowdChoiceKey(roundId, status),
+    queryFn: () => fetchCrowdChoice(roundId!),
+    enabled: !!roundId,
+    staleTime: 5 * 60_000,
+  })
 }

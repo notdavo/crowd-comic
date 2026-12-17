@@ -199,7 +199,9 @@ class FakeStore:
         self.ideas = ideas
         self.verdicts: dict[uuid.UUID, Verdict] = {}
 
-    async def pending_moderation(self, limit: int) -> list[PendingIdea]:
+    async def pending_moderation(
+        self, limit: int, round_id: uuid.UUID | None = None
+    ) -> list[PendingIdea]:
         return [i for i in self.ideas if i.id not in self.verdicts][:limit]
 
     async def record_verdict(self, submission_id: uuid.UUID, verdict: Verdict) -> bool:

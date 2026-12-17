@@ -6,6 +6,7 @@ import { ComicPanel } from './ComicPanel'
 import { pageKey, useComic, usePage, usePageIndex } from './hooks'
 import { comicHref, pageHref } from './urls'
 import { IdeaForm } from '../idea/IdeaForm'
+import { CrowdChoice } from '../round/CrowdChoice'
 import { RoundStatus } from '../round/RoundStatus'
 
 
@@ -225,6 +226,7 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
       )}
       {/* Read first, then suggest what happens next. */}
       <IdeaForm comicId={c.id} />
+      <CrowdChoice comicId={c.id} />
       {index.data && index.data.length > 0 && n !== undefined && <PageIndex slug={c.slug} pages={index.data} current={n} />}
     </article>
   )

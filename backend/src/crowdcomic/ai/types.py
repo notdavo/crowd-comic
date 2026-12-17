@@ -4,7 +4,7 @@ every call in the budget guard."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,8 @@ class Usage:
 class TextResult:
     text: str
     usage: Usage
+    # Why generation stopped: end_turn, max_tokens, refusal, ... (provider wording).
+    stop_reason: str = "end_turn"
 
 
 @dataclass(frozen=True)
@@ -52,9 +54,24 @@ class NotBilled(Exception):
     generation). The guard then releases the reservation; any other error keeps it counted."""
 
 
+class ModelRefused(Exception):
+    """The model declined to answer (safety). Billed: the usage is settled before this is raised."""
+
+
+class OutputTruncated(Exception):
+    """The answer hit max_tokens, so structured output is incomplete. Billed like ModelRefused."""
+
+
 class TextModel(Protocol):
     async def complete(
-        self, *, model: str, system: str, prompt: str, max_tokens: int
+        self,
+        *,
+        model: str,
+        system: str,
+        prompt: str,
+        max_tokens: int,
+        schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> TextResult: ...
 
 

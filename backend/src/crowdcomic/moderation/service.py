@@ -39,7 +39,9 @@ class PendingIdea:
 
 
 class PendingStore(Protocol):
-    async def pending_moderation(self, limit: int) -> list[PendingIdea]: ...
+    async def pending_moderation(
+        self, limit: int, round_id: uuid.UUID | None = None
+    ) -> list[PendingIdea]: ...
 
     async def record_verdict(self, submission_id: uuid.UUID, verdict: Verdict) -> bool: ...
 
@@ -54,14 +56,17 @@ class PendingRun:
     stopped: str | None = None
 
 
-async def moderate_pending(ai: AI, store: PendingStore, *, limit: int = 200) -> PendingRun:
-    """Moderate ideas that were saved while AI was unavailable, oldest first, in batches."""
+async def moderate_pending(
+    ai: AI, store: PendingStore, *, limit: int = 200, round_id: uuid.UUID | None = None
+) -> PendingRun:
+    """Moderate ideas that were saved while AI was unavailable, oldest first, in batches
+    (all rounds, or just `round_id`)."""
     run = PendingRun()
-    ideas = await store.pending_moderation(limit)
+    ideas = await store.pending_moderation(limit, round_id)
     for start in range(0, len(ideas), BATCH):
         batch = ideas[start : start + BATCH]
         try:
-            results = await ai.moderate(TASK, [i.body for i in batch])
+            results = await ai.moderate(TASK, [i.body for i in batch], round_id=round_id)
         except BudgetRefused as exc:
             run.stopped = exc.code
             break

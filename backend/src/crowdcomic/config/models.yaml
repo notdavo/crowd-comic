@@ -3,27 +3,30 @@
 # prices at or above the real ones. Prices are USD; re-check them before switching AI_MODE=real.
 #
 # kind: text | embedding | moderation | image
-# text: max_tokens caps the output (and the reservation). image: size/quality are fixed per task.
+# text: max_tokens caps the output, thinking included (and the reservation); effort is optional.
+# image: size/quality are fixed per task.
 
 tasks:
   moderation:
     kind: moderation
     provider: openai
     model: omni-moderation-latest
-  borderline_review:
+  borderline_review:                 # V9: one batched call per round, at most 50 ideas
     kind: text
     provider: anthropic
     model: claude-haiku-5-5
-    max_tokens: 1024
+    max_tokens: 4096                  # thinking + one short verdict per idea
+    effort: low
   embedding:
     kind: embedding
     provider: openai
     model: text-embedding-3-small
-  cluster_label:
+  cluster_label:                     # V9: one call per round, labels the top 3 groups
     kind: text
     provider: anthropic
     model: claude-haiku-5-5
-    max_tokens: 200
+    max_tokens: 1024
+    effort: low
   narrative_script:
     kind: text
     provider: anthropic
