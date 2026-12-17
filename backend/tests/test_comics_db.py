@@ -115,13 +115,24 @@ def test_clients_read_only_published_pages_of_visible_comics(
     assert dict(panels) == {active.page_id: 3, done.page_id: 3}
 
 
+def test_anon_reads_summaries_of_published_pages_only(conn: psycopg.Connection) -> None:
+    res = seed_as(conn, slug())
+    add_page(conn, res.comic_id, 2, published=False)
+    as_role(conn, "anon")
+    rows = conn.execute(
+        "select page_number, summary from public.pages where comic_id = %s order by 1",
+        (res.comic_id,),
+    ).fetchall()
+    assert [n for n, _ in rows] == [1]
+    assert rows[0][1].startswith("Mia's broken radio")
+
+
 @pytest.mark.parametrize(
     "sql",
     [
         "select story_bible from public.comics",
         "select style_guide from public.comics",
         "select budget_usd from public.comics",
-        "select summary from public.pages",
         "select * from public.comics",
         "select id from public.characters",
         "select id from public.profiles",

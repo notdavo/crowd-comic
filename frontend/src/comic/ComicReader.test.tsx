@@ -29,6 +29,7 @@ const PAGE: Page = {
   id: 'p1',
   page_number: 1,
   caption: 'The broadcast',
+  summary: 'Mia hears a voice; Bolt falls from the sky.',
   published_at: '2026-12-16T00:00:00Z',
   panels: [1, 2, 3].map((n) => ({
     id: `panel-${n}`,
@@ -103,6 +104,22 @@ describe('ComicReader', () => {
     expect(within(panels[1]).getAllByTestId('bubble').map((b) => b.dataset.kind)).toEqual(['thought'])
     expect(within(panels[2]).queryAllByTestId('bubble')).toHaveLength(0)
     expect(api.fetchPage).toHaveBeenCalledWith('c1', undefined)
+  })
+
+  it('labels the title and story, and sums up the page under its panels', async () => {
+    api.fetchCurrentComic.mockResolvedValue(COMIC)
+    api.fetchPage.mockResolvedValue(PAGE)
+    renderReader()
+    await screen.findByTestId('comic-page')
+    expect(screen.getByText('Title')).toBeInTheDocument()
+    expect(screen.getByText('The story')).toBeInTheDocument()
+    expect(screen.getByTestId('comic-premise')).toHaveTextContent('Mia and Bolt chase a signal.')
+    const summary = screen.getByTestId('page-summary')
+    expect(summary).toHaveTextContent('Page 1 summary')
+    expect(summary).toHaveTextContent('Mia hears a voice; Bolt falls from the sky.')
+    // After the panels: read the page, then the recap.
+    const panels = screen.getAllByTestId('panel')
+    expect(panels.at(-1)!.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('gives screen readers a transcript of the bubbles', async () => {

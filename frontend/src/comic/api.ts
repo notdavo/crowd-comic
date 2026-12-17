@@ -28,6 +28,8 @@ export interface Page {
   id: string
   page_number: number
   caption: string | null
+  /** A short recap of what happens on the page, for readers. */
+  summary: string
   published_at: string | null
   panels: Panel[]
 }
@@ -93,7 +95,7 @@ export async function fetchPage(comicId: string, pageNumber?: number): Promise<P
   let q = sb
     .from('pages')
     .select(
-      'id, page_number, caption, published_at, panels(id, panel_index, image_path, width, height, bubbles, alt_text)',
+      'id, page_number, caption, summary, published_at, panels(id, panel_index, image_path, width, height, bubbles, alt_text)',
     )
     .eq('comic_id', comicId)
     .eq('is_published', true)
@@ -110,6 +112,7 @@ export async function fetchPage(comicId: string, pageNumber?: number): Promise<P
     id: data.id,
     page_number: data.page_number,
     caption: data.caption,
+    summary: data.summary,
     published_at: data.published_at,
     panels: data.panels.map((p) => ({
       id: p.id,

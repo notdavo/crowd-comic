@@ -23,6 +23,7 @@ const PAGE = {
   id: 'p1',
   page_number: 1,
   caption: 'The broadcast',
+  summary: 'Mia hears a voice on her broken radio; Bolt falls from the sky.',
   published_at: '2026-12-16T00:00:00Z',
   panels: [1, 2, 3].map((n) => ({
     id: `panel-${n}`,
@@ -93,6 +94,9 @@ test('a visitor reads the current page with speech bubbles', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Signal Lost' })).toBeVisible()
   const reader = page.getByTestId('comic-page')
   await expect(reader.getByText('Page 1 of 10 · The broadcast')).toBeVisible()
+  await expect(page.getByText('The story', { exact: true })).toBeVisible()
+  await expect(reader.getByTestId('page-summary')).toContainText('Page 1 summary')
+  await expect(reader.getByTestId('page-summary')).toContainText('Bolt falls from the sky.')
 
   const panels = reader.getByTestId('panel')
   await expect(panels).toHaveCount(3)

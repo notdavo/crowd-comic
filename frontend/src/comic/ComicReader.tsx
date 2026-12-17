@@ -34,6 +34,8 @@ function Notice({ title, children, onRetry }: { title: string; children?: React.
 }
 
 const linkClass = 'font-medium text-indigo-700 underline underline-offset-2 hover:text-indigo-900'
+/** Small caps label above a field of the comic (Title, The story, Page N summary). */
+const fieldLabel = 'text-xs font-bold uppercase tracking-wider text-stone-500'
 const navBtn =
   'inline-flex min-h-11 items-center gap-1 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium shadow-sm hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2'
 
@@ -175,11 +177,17 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
 
   return (
     <article aria-labelledby="comic-title" className="flex flex-col gap-4">
-      <header>
-        <h2 id="comic-title" className="text-2xl font-black tracking-tight">
-          <Link to={comicHref(c.slug)} className="hover:underline">{c.title}</Link>
-        </h2>
-        <p className="mt-1 text-stone-600">{c.premise}</p>
+      <header className="flex flex-col gap-2">
+        <div>
+          <p className={fieldLabel} aria-hidden>Title</p>
+          <h2 id="comic-title" className="text-2xl font-black tracking-tight">
+            <Link to={comicHref(c.slug)} className="hover:underline">{c.title}</Link>
+          </h2>
+        </div>
+        <div>
+          <p className={fieldLabel}>The story</p>
+          <p className="text-stone-700" data-testid="comic-premise">{c.premise}</p>
+        </div>
       </header>
       <RoundStatus comicId={c.id} comicStatus={c.status} />
       {page.isPending ? (
@@ -207,6 +215,12 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
               <ComicPanel key={p.id} panel={p} priority={i === 0} />
             ))}
           </div>
+          {page.data.summary && (
+            <div className="rounded-lg border-l-4 border-amber-300 bg-amber-50 px-3 py-2" data-testid="page-summary">
+              <p className={fieldLabel}>Page {page.data.page_number} summary</p>
+              <p className="text-sm text-stone-800">{page.data.summary}</p>
+            </div>
+          )}
         </section>
       )}
       {/* Read first, then suggest what happens next. */}
