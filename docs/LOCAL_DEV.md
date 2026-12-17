@@ -105,5 +105,11 @@ Live: frontend https://crowd-comic.vercel.app · API https://crowdcomic-api.onre
   sent through Gmail SMTP. **Dashboard settings (per project, owner)** are in
   [`AUTH_SETUP.md`](AUTH_SETUP.md): Google Cloud OAuth client, Google provider, URL configuration
   (Site URL + redirect URLs), Confirm email on, minimum password 8, Gmail SMTP.
+- Google (V4G, #100): `/signin` calls `signInWithOAuth({ provider: 'google', redirectTo: origin + next })`.
+  Supabase brings the browser straight back to `next` with the session in the URL fragment
+  (implicit flow). A cancelled or failed sign-in comes back with `error=…` in the fragment or
+  query, and `AuthRoot` sends it to `/signin?auth=failed&next=…`. New Google users get
+  `full_name`/`name` as display name (`handle_new_user`). Locally, Google works on the dev project
+  because `http://localhost:5173` is an authorized origin and a dev redirect URL.
 - Testing without email: create a confirmed user with the Admin API (secret key,
   `POST /auth/v1/admin/users` with `email_confirm: true`), sign in, and delete it afterwards.

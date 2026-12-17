@@ -79,3 +79,34 @@ test('sign up asks the new user to confirm their email', async ({ page }) => {
   expect(body.data?.display_name).toBe('Ana Ink')
   expect(redirectTo).toBe('http://localhost:4173/c/signal-lost')
 })
+
+test('continue with Google returns to the comic page signed in', async ({ page }) => {
+  await mockBackend(page)
+  let redirectTo: string | null = null
+  // Stand-in for Supabase + Google: the authorize endpoint sends the browser straight back with a
+  // session in the fragment (implicit flow), like a real consent would.
+  await page.route(`${SUPABASE}/auth/v1/authorize**`, (route) => {
+    const url = new URL(route.request().url())
+    expect(url.searchParams.get('provider')).toBe('google')
+    redirectTo = url.searchParams.get('redirect_to')
+    const hash = new URLSearchParams({
+      access_token: TOKEN, refresh_token: 'r1', expires_in: '3600', expires_at: String(now + 3600), token_type: 'bearer',
+    })
+    return route.fulfill({ status: 302, headers: { location: `${redirectTo}#${hash}` } })
+  })
+  await page.route(`${SUPABASE}/auth/v1/user**`, (route) => route.fulfill({ json: USER }))
+
+  await page.goto('/signin?next=%2Fc%2Fsignal-lost%2Fp%2F1')
+  await page.getByRole('button', { name: 'Continue with Google' }).click()
+
+  await expect(page).toHaveURL(/\/c\/signal-lost\/p\/1#?$/) // token removed from the fragment
+  await expect(page.getByTestId('user-name')).toHaveText('Ana Ink')
+  expect(redirectTo).toBe('http://localhost:4173/c/signal-lost/p/1')
+})
+
+test('a cancelled Google sign-in explains itself', async ({ page }) => {
+  await mockBackend(page)
+  await page.goto('/c/signal-lost/p/1#error=access_denied&error_description=The+user+denied+access')
+  await expect(page).toHaveURL(/\/signin\?auth=failed&next=%2Fc%2Fsignal-lost%2Fp%2F1$/)
+  await expect(page.getByRole('status')).toHaveText('Sign-in didn’t finish. Please try again.')
+})

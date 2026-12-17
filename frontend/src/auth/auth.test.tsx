@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '../router'
 import { safeNext, signInPath } from './hooks'
 
@@ -29,6 +29,7 @@ const auth = {
     return { data: { subscription: { unsubscribe: () => fake.listeners.delete(l) } } }
   }),
   signInWithPassword: vi.fn(),
+  signInWithOAuth: vi.fn(),
   signUp: vi.fn(),
   signOut: vi.fn(async () => {
     fake.emit('SIGNED_OUT', null)
@@ -92,6 +93,7 @@ beforeEach(() => {
   fake.listeners.clear()
   auth.signInWithPassword.mockReset()
   auth.signUp.mockReset()
+  auth.signInWithOAuth.mockReset()
 })
 
 describe('safeNext', () => {
@@ -215,5 +217,75 @@ describe('sign-in page', () => {
     mockApi()
     renderAt('/signin?link=expired')
     expect(await screen.findByRole('status')).toHaveTextContent('expired')
+  })
+
+  it('continues with Google and asks to come back to the comic page', async () => {
+    mockApi()
+    auth.signInWithOAuth.mockResolvedValue({ data: { provider: 'google', url: 'https://x' }, error: null })
+    renderAt('/signin?next=%2Fc%2Fsignal-lost%2Fp%2F2')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }))
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/c/signal-lost/p/2` },
+    })
+    // The browser is leaving for Google: no second click while it goes.
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled()
+  })
+
+  it('never sends Google off-site', async () => {
+    mockApi()
+    auth.signInWithOAuth.mockResolvedValue({ data: { provider: 'google', url: 'https://x' }, error: null })
+    renderAt('/signin?next=https%3A%2F%2Fevil.example')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }))
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/` },
+    })
+  })
+
+  it('explains when Google sign-in cannot start', async () => {
+    mockApi()
+    auth.signInWithOAuth.mockResolvedValue({ data: { provider: 'google', url: null }, error: { code: 'x' } })
+    renderAt('/signin')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Google sign-in isn’t available')
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
+  })
+})
+
+describe('coming back from a failed sign-in', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('a cancelled Google sign-in returns to the sign-in page, keeping the comic page', async () => {
+    mockApi()
+    window.history.replaceState(null, '', '/c/signal-lost/p/2#error=access_denied&error_description=denied')
+    const router = renderAt('/c/signal-lost/p/2')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signin'))
+    expect(router.state.location.search).toBe('?auth=failed&next=%2Fc%2Fsignal-lost%2Fp%2F2')
+    expect(await screen.findByRole('status')).toHaveTextContent('Sign-in didn’t finish')
+  })
+
+  it('reads OAuth errors from the query too', async () => {
+    mockApi()
+    window.history.replaceState(null, '', '/?error=server_error&error_code=unexpected_failure')
+    const router = renderAt('/')
+    await waitFor(() => expect(router.state.location.search).toBe('?auth=failed'))
+  })
+
+  it('an expired email link still says so', async () => {
+    mockApi()
+    window.history.replaceState(null, '', '/#error=access_denied&error_code=otp_expired')
+    const router = renderAt('/')
+    await waitFor(() => expect(router.state.location.search).toBe('?link=expired'))
+  })
+})
+
+describe('privacy page', () => {
+  it('is linked from sign-in and says what Google shares', async () => {
+    mockApi()
+    renderAt('/signin')
+    await userEvent.click(screen.getByRole('link', { name: 'privacy policy' }))
+    expect(await screen.findByRole('heading', { name: 'Privacy' })).toBeInTheDocument()
+    expect(screen.getByText(/We never see your Google password/)).toBeInTheDocument()
   })
 })

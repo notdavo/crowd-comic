@@ -56,6 +56,25 @@ def test_sign_up_display_name_is_cleaned(
     assert profile(conn, uid) == (stored, "user", False)
 
 
+@pytest.mark.parametrize(
+    ("meta", "stored"),
+    [
+        ({"full_name": "Ana Ink", "name": "Ana I."}, "Ana Ink"),  # Google: full_name first
+        ({"name": "  Ana  "}, "Ana"),
+        ({"full_name": "A" * 40}, "A" * 32),  # long Google names are cut, not dropped
+        ({"full_name": "bad\tname", "name": "Ana"}, "Ana"),
+        ({"display_name": "Typed", "full_name": "Google Name"}, "Typed"),
+        ({"display_name": "x", "full_name": "Google Name"}, "Google Name"),
+        ({"full_name": "x"}, None),
+    ],
+)
+def test_sign_up_display_name_from_google(
+    conn: psycopg.Connection, meta: dict[str, Any], stored: str | None
+) -> None:
+    uid = add_auth_user(conn, meta)
+    assert profile(conn, uid) == (stored, "user", False)
+
+
 def test_profile_rls_own_row_only(conn: psycopg.Connection) -> None:
     me, other = add_auth_user(conn), add_auth_user(conn)
     as_role(conn, "authenticated", me)
@@ -137,3 +156,27 @@ async def test_pg_users_get_and_update(pool: AsyncConnectionPool, committed_user
 async def test_pg_users_unconfirmed(pool: AsyncConnectionPool, committed_user: Any) -> None:
     rec = await PgUsers(pool).get(committed_user(confirmed=False))
     assert rec is not None and rec.confirmed is False
+
+
+async def test_pg_users_google_sign_in(pool: AsyncConnectionPool, database_url: str) -> None:
+    """A Google sign-in arrives confirmed, with Google's name and no display_name (V4G, #100)."""
+    uid = uuid.uuid4()
+    with psycopg.connect(database_url, autocommit=True) as c:
+        c.execute(
+            """insert into auth.users (id, aud, role, email, raw_app_meta_data,
+                                       raw_user_meta_data, email_confirmed_at)
+               values (%s, 'authenticated', 'authenticated', %s, %s, %s, now())""",
+            (
+                uid,
+                f"{uid.hex[:12]}@example.test",
+                json.dumps({"provider": "google", "providers": ["google"]}),
+                json.dumps({"full_name": "Ana Ink", "name": "Ana Ink", "email_verified": True}),
+            ),
+        )
+    try:
+        rec = await PgUsers(pool).get(uid)
+        assert rec is not None
+        assert (rec.display_name, rec.confirmed, rec.is_banned) == ("Ana Ink", True, False)
+    finally:
+        with psycopg.connect(database_url, autocommit=True) as c:
+            c.execute("delete from auth.users where id = %s", (uid,))

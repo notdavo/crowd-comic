@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react'
 /** The parts of supabase-js auth the app uses. Tests pass a fake. */
 export type AuthClient = Pick<
   SupabaseClient['auth'],
-  'getSession' | 'onAuthStateChange' | 'signInWithPassword' | 'signUp' | 'signOut' | 'resend'
+  'getSession' | 'onAuthStateChange' | 'signInWithPassword' | 'signInWithOAuth' | 'signUp' | 'signOut' | 'resend'
 >
 
 export interface AuthState {
