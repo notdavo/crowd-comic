@@ -44,3 +44,27 @@ DisplayName = Annotated[
 
 class MeUpdate(BaseModel):
     display_name: DisplayName
+
+
+class IdeaIn(BaseModel):
+    """A new idea. The real limits (settings-driven length, rules) are applied server-side after
+    normalizing; this cap only keeps absurd payloads out."""
+
+    body: Annotated[str, StringConstraints(max_length=2000)]
+
+
+class Submission(BaseModel):
+    """The caller's own idea for a round."""
+
+    id: uuid.UUID
+    round_id: uuid.UUID
+    body: str
+    status: Literal["accepted", "needs_review", "rejected"]
+    created_at: datetime
+
+
+class ApiErrorBody(BaseModel):
+    """`detail` of a rejected submission: a stable `code` for the UI plus a readable message."""
+
+    code: str
+    message: str

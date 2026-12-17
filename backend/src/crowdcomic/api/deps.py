@@ -8,6 +8,7 @@ from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from crowdcomic.auth import InvalidToken, JwksUnavailable, TokenVerifier
 from crowdcomic.db.app_settings import PgAppSettings, SettingsReader
+from crowdcomic.db.submissions import PgSubmissions, SubmissionRepo
 from crowdcomic.db.users import PgUsers, UserRecord, UserRepo
 
 log = logging.getLogger(__name__)
@@ -31,6 +32,10 @@ def get_settings_reader(request: Request) -> SettingsReader:
 
 def get_user_repo(request: Request) -> UserRepo:
     return PgUsers(_require_pool(request))
+
+
+def get_submission_repo(request: Request) -> SubmissionRepo:
+    return PgSubmissions(_require_pool(request))
 
 
 def get_verifier(request: Request) -> TokenVerifier:

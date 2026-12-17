@@ -289,6 +289,71 @@ export type Database = {
           },
         ]
       }
+      submissions: {
+        Row: {
+          body: string
+          body_norm: string
+          cluster_id: string | null
+          created_at: string
+          embedding: string | null
+          id: string
+          ip_hash: string | null
+          moderation: Json | null
+          round_id: string
+          status: Database["public"]["Enums"]["submission_status"]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          body_norm: string
+          cluster_id?: string | null
+          created_at?: string
+          embedding?: string | null
+          id?: string
+          ip_hash?: string | null
+          moderation?: Json | null
+          round_id: string
+          status: Database["public"]["Enums"]["submission_status"]
+          user_id: string
+        }
+        Update: {
+          body?: string
+          body_norm?: string
+          cluster_id?: string | null
+          created_at?: string
+          embedding?: string | null
+          id?: string
+          ip_hash?: string | null
+          moderation?: Json | null
+          round_id?: string
+          status?: Database["public"]["Enums"]["submission_status"]
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "submissions_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "public_rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "submissions_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "submissions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       public_rounds: {
@@ -348,6 +413,7 @@ export type Database = {
         | "no_ideas"
         | "waiting_budget"
         | "failed"
+      submission_status: "accepted" | "needs_review" | "rejected"
       user_role: "user" | "admin"
     }
     CompositeTypes: {
@@ -490,6 +556,7 @@ export const Constants = {
         "waiting_budget",
         "failed",
       ],
+      submission_status: ["accepted", "needs_review", "rejected"],
       user_role: ["user", "admin"],
     },
   },

@@ -25,11 +25,23 @@ export interface Me {
   created_at: string
 }
 
+/** The caller's own idea for a round (V5). */
+export interface Submission {
+  id: string
+  round_id: string
+  body: string
+  status: 'accepted' | 'needs_review' | 'rejected'
+  created_at: string
+}
+
 export class ApiError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** Machine-readable reason when the API gives one, e.g. 'already_submitted' or 'has_url'. */
+  readonly code: string | null
+  constructor(status: number, message: string, code: string | null = null) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -53,13 +65,18 @@ async function request<T>(path: string, { signal, token, method = 'GET', body }:
   })
   if (!res.ok) {
     let detail = res.statusText
+    let code: string | null = null
     try {
       const parsed = ((await res.json()) as { detail?: unknown }).detail
       if (typeof parsed === 'string') detail = parsed
+      else if (parsed && typeof parsed === 'object' && 'message' in parsed && typeof parsed.message === 'string') {
+        detail = parsed.message // { code, message } from the idea endpoints
+        if ('code' in parsed && typeof parsed.code === 'string') code = parsed.code
+      }
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(res.status, detail)
+    throw new ApiError(res.status, detail, code)
   }
   return (await res.json()) as T
 }
@@ -71,4 +88,13 @@ export const api = {
   me: (token: string, signal?: AbortSignal) => request<Me>('/api/me', { signal, token }),
   updateMe: (token: string, displayName: string) =>
     request<Me>('/api/me', { token, method: 'PATCH', body: { display_name: displayName } }),
+  /** The signed-in user's idea for the round, or null if they haven't sent one. */
+  myIdea: (token: string, roundId: string, signal?: AbortSignal) =>
+    request<Submission | null>(`/api/rounds/${encodeURIComponent(roundId)}/submissions/me`, { signal, token }),
+  submitIdea: (token: string, roundId: string, body: string) =>
+    request<Submission>(`/api/rounds/${encodeURIComponent(roundId)}/submissions`, {
+      token,
+      method: 'POST',
+      body: { body },
+    }),
 }
