@@ -2,7 +2,7 @@
 
 > Generated from `scripts/github/backlog.mjs`, so edit that file, not this one. Each item becomes a GitHub issue (see `scripts/github/create-issues.mjs`).
 
-**30 MVP items · 12 future items**
+**31 MVP items · 12 future items**
 
 ## V0 Walking Skeleton
 
@@ -44,6 +44,7 @@ _Users sign up and submit one moderated idea per round; AI spend guarded from th
 | Key | Title | Labels | Depends on |
 |---|---|---|---|
 | V4 | Slice: sign up, sign in and verified identity in the API | vertical-slice, type:feature, area:infra, area:db, area:backend, area:frontend | V0 |
+| V4G | Slice: Continue with Google | vertical-slice, type:feature, area:infra, area:db, area:backend, area:frontend | V4 |
 | V5 | Slice: submit one idea per round (locked for visitors) | vertical-slice, type:feature, area:db, area:backend, area:frontend | V3, V4 |
 | V6 | Slice: AI cost guard — provider router, cost ledger, budget reservations, kill switch | vertical-slice, type:feature, area:db, area:ai, area:backend, area:frontend | V0, M0-8 |
 | V7 | Slice: moderated submissions with clear feedback | vertical-slice, type:feature, area:ai, area:backend, area:db, area:frontend | V5, V6 |
