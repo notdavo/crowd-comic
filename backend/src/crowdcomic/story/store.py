@@ -43,7 +43,7 @@ async def create_draft(pool: AsyncConnectionPool, bible: Bible) -> uuid.UUID:
             await conn.execute(
                 """insert into public.characters (comic_id, name, personality, visual_descriptor)
                    values (%s, %s, %s, %s)""",
-                (comic_id, c.name, c.personality, c.look),
+                (comic_id, c.name, c.character_notes(), c.look),
             )
         return comic_id
 

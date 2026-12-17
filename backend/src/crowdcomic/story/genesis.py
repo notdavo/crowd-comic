@@ -38,7 +38,12 @@ class CastEntry(_Model):
     name: str = Field(min_length=1, max_length=40)
     role: str = Field(min_length=1, max_length=120)
     personality: str = Field(min_length=1, max_length=300)
-    look: str = Field(min_length=1, max_length=300)
+    want: str = Field(min_length=1, max_length=200)
+    look: str = Field(min_length=1, max_length=300)  # visual only: it goes into image prompts
+
+    def character_notes(self) -> str:
+        """characters.personality: who they are and what they want (prompts, not images)."""
+        return f"{self.personality} Wants: {self.want}"
 
 
 class Beat(_Model):
@@ -91,7 +96,7 @@ class Bible(_Model):
 
     def texts(self) -> list[str]:
         out = [self.title, self.premise, self.setting, *self.world_rules, self.art_direction]
-        out += [f"{c.name}: {c.personality} {c.look}" for c in self.cast]
+        out += [f"{c.name}: {c.character_notes()} {c.look}" for c in self.cast]
         out += [self.plan.answer, self.plan.ending, *(b.beat for b in self.plan.outline)]
         return out
 
@@ -109,7 +114,8 @@ Write:
 fixed).
 - `cast`: 3 to 5 characters. Short, distinct names. Each `look` must make them instantly \
 recognisable as stick figures: head shape, one or two signature items, and exact colours \
-(at most 30 words). Give every character a clear want.
+(at most 30 words). `look` is only what can be drawn: no wants or traits there. Give every \
+character a clear `want`.
 - `plan` (hidden from readers): `answer` = the truth behind the mystery, with the clues that \
 point to it; `outline` = exactly {MAX_PAGES // PAGES_PER_ROUND} beats, one per pair of pages \
 (`pages` "1-2", "3-4", ...), where pages 1-2 are the opening, every later pair escalates, and \
@@ -141,9 +147,10 @@ SCHEMA: dict[str, Any] = {
                     "name": _string(),
                     "role": _string(),
                     "personality": _string(),
+                    "want": _string(),
                     "look": _string(),
                 },
-                "required": ["name", "role", "personality", "look"],
+                "required": ["name", "role", "personality", "want", "look"],
                 "additionalProperties": False,
             },
         },
