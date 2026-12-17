@@ -182,7 +182,6 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
         <p className="mt-1 text-stone-600">{c.premise}</p>
       </header>
       <RoundStatus comicId={c.id} comicStatus={c.status} />
-      <IdeaForm comicId={c.id} />
       {page.isPending ? (
         <Skeleton />
       ) : page.isError ? (
@@ -210,6 +209,8 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
           </div>
         </section>
       )}
+      {/* Read first, then suggest what happens next. */}
+      <IdeaForm comicId={c.id} />
       {index.data && index.data.length > 0 && n !== undefined && <PageIndex slug={c.slug} pages={index.data} current={n} />}
     </article>
   )
