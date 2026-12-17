@@ -126,9 +126,11 @@ const SLICES = [
       db: ["submissions.status + moderation jsonb populated; tests"],
       frontend: ["Rejection reason + retry UX; needs_review shown as accepted-pending"],
     }),
-  slice("V8", "V2 Participate", "Slice: abuse protection — Turnstile and rate limits", ["V7"],
+  // Deferred to launch (owner, 2026-12-16): spam can't cost money (submit only calls free moderation;
+  // paid calls run in the tick under the budget guard + prepaid credit), so the product comes first.
+  slice("V8", "V5 Hardening & Launch", "Slice: abuse protection — Turnstile and rate limits", ["V7"],
     ["M2-7"],
-    "As the owner, bots can't spam sign-ups or submissions.",
+    "As the owner, bots can't spam sign-ups or submissions. Deferred to launch hardening: build it before the link is shared widely.",
     {
       infra: ["Manual (owner): Cloudflare Turnstile widget; enable CAPTCHA in Supabase Auth"],
       backend: ["Per-IP/per-user token buckets (429 + Retry-After); server-side Turnstile verification on submit; salted ip_hash"],
@@ -140,7 +142,7 @@ const SLICES = [
     {
       db: ["Migration: clusters table; rounds lease columns; RLS public read of clusters for closed rounds"],
       pipeline: ["POST /internal/tick (secret) + state machine: claim with SKIP LOCKED, one step per tick, retries/backoff",
-        "Steps: reviewing (moderate_pending for ideas saved while AI was off, then Haiku batch review of borderline needs_review) → clustering (embed batch, agglomerative, unique-user count, deterministic tie-break, Haiku labels)",
+        "Steps: reviewing (moderate_pending for ideas saved while AI was off, then Haiku batch review of borderline needs_review, capped per round so spam can't grow the paid batch) → clustering (embed batch, agglomerative, unique-user count, deterministic tie-break, Haiku labels)",
         "CLI to run a round manually"],
       ai: ["Anthropic text adapter (structured output, effort, refusal handling) + OpenAI embeddings adapter, both behind the budget guard"],
       frontend: ["Under the current page: \"The crowd chose…\" label, supporter count, runner-ups, \"your idea was in the winning group\""],
