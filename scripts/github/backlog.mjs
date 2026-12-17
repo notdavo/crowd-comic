@@ -140,7 +140,7 @@ const SLICES = [
     {
       db: ["Migration: clusters table; rounds lease columns; RLS public read of clusters for closed rounds"],
       pipeline: ["POST /internal/tick (secret) + state machine: claim with SKIP LOCKED, one step per tick, retries/backoff",
-        "Steps: reviewing (Haiku batch review of needs_review) → clustering (embed batch, agglomerative, unique-user count, deterministic tie-break, Haiku labels)",
+        "Steps: reviewing (moderate_pending for ideas saved while AI was off, then Haiku batch review of borderline needs_review) → clustering (embed batch, agglomerative, unique-user count, deterministic tie-break, Haiku labels)",
         "CLI to run a round manually"],
       ai: ["Anthropic text adapter (structured output, effort, refusal handling) + OpenAI embeddings adapter, both behind the budget guard"],
       frontend: ["Under the current page: \"The crowd chose…\" label, supporter count, runner-ups, \"your idea was in the winning group\""],

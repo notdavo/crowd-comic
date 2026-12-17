@@ -201,3 +201,50 @@ def _state(**kw: Any) -> BudgetState:
 )
 def test_ai_status(state: BudgetState, expected: str) -> None:
     assert ai_status(state, Decimal("0.25")) == expected
+
+
+async def test_fake_mode_logs_every_call_at_zero_dollars() -> None:
+    """AI_MODE=fake keeps the guard flow (kill switch, ledger rows) but never spends budget."""
+    from crowdcomic.ai.service import build_ai
+    from tests.conftest import make_settings
+
+    ledger, r = FakeLedger(), ModelRouter.load()
+    ai = build_ai(make_settings(ai_mode="fake"), ledger, r, fake_adapters())
+    await ai.complete("narrative_script", system="sys", prompt="Mia opens the hatch")
+    await ai.image("panel_image", "a robot")
+    assert [c["estimate_usd"] for c in ledger.reserved] == [Decimal(0), Decimal(0)]
+    assert {s.cost_usd for s in ledger.settled.values()} == {Decimal(0)}
+    assert ledger.settled[1].output_tokens  # usage is still recorded
+    assert {c["provider"] for c in ledger.reserved} == {"fake"}
+
+    ledger.refuse = "ai_disabled"  # the kill switch still stops fake calls
+    with pytest.raises(BudgetRefused):
+        await ai.moderate("moderation", ["x"])
+
+
+async def test_real_mode_without_an_adapter_is_released_not_billed() -> None:
+    import httpx
+
+    from crowdcomic.ai.service import build_ai, real_adapters
+    from tests.conftest import make_settings
+
+    settings = make_settings(ai_mode="real", openai_api_key="sk-test")
+    async with httpx.AsyncClient() as http:
+        adapters = real_adapters(settings, http)
+    ledger, r = FakeLedger(), ModelRouter.load()
+    ai = build_ai(settings, ledger, r, adapters)
+    with pytest.raises(NotBilled):
+        await ai.complete("cluster_label", system="", prompt="x")
+    assert ledger.reserved[0]["provider"] == "anthropic"
+    assert ledger.reserved[0]["estimate_usd"] > 0  # real mode reserves real money
+    assert 1 in ledger.released and ledger.settled == {}
+
+
+def test_real_mode_needs_the_openai_key() -> None:
+    import httpx
+
+    from crowdcomic.ai.service import real_adapters
+    from tests.conftest import make_settings
+
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        real_adapters(make_settings(ai_mode="real"), httpx.AsyncClient())

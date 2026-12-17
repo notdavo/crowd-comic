@@ -5,10 +5,22 @@ adapter. Adapters are never handed out, so there is no unguarded path to a paid 
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Never, cast
+
+import httpx
 
 from crowdcomic.ai.fake import FakeEmbedder, FakeImage, FakeModerator, FakeText
+from crowdcomic.ai.openai_moderation import OpenAIModerator
 from crowdcomic.ai.router import ModelRouter
-from crowdcomic.ai.types import Embedder, ImageModel, Moderation, Moderator, TextModel, Usage
+from crowdcomic.ai.types import (
+    Embedder,
+    ImageModel,
+    Moderation,
+    Moderator,
+    NotBilled,
+    TextModel,
+    Usage,
+)
 from crowdcomic.budget.guard import BudgetGuard
 from crowdcomic.budget.ledger import BudgetLedger
 from crowdcomic.settings import Settings
@@ -97,8 +109,37 @@ class AI:
         return await self._guard.run(r, est, call, comic_id=comic_id, round_id=round_id)
 
 
-def build_ai(settings: Settings, ledger: BudgetLedger, router: ModelRouter) -> AI:
+class _Unavailable:
+    """Stands in for a provider whose real adapter isn't built yet (AI_MODE=real). Refuses before
+    any request, so the guard releases the reservation and nothing is billed."""
+
+    def __init__(self, kind: str) -> None:
+        self._kind = kind
+
+    async def _refuse(self, **_: object) -> Never:
+        raise NotBilled(f"no real {self._kind} adapter yet")
+
+    complete = embed = moderate = generate = _refuse
+
+
+def real_adapters(settings: Settings, http: httpx.AsyncClient) -> Adapters:
+    """Real providers. V7 adds OpenAI moderation; the rest arrive with the slices that use them."""
+    if settings.openai_api_key is None:
+        raise ValueError("AI_MODE=real needs OPENAI_API_KEY")
+    moderator = OpenAIModerator(http, settings.openai_api_key.get_secret_value())
+    return Adapters(
+        text=cast(TextModel, _Unavailable("text")),
+        embedder=cast(Embedder, _Unavailable("embedding")),
+        moderator=moderator,
+        image=cast(ImageModel, _Unavailable("image")),
+    )
+
+
+def build_ai(
+    settings: Settings, ledger: BudgetLedger, router: ModelRouter, adapters: Adapters
+) -> AI:
+    """Fake mode keeps the whole guard flow (kill switch, ledger rows) but prices every call at
+    $0, so fake demos never use the real daily budget."""
     if settings.ai_mode == "fake":
-        return AI(router, BudgetGuard(ledger, router, provider_label="fake"), fake_adapters())
-    # Real Anthropic/OpenAI adapters arrive with the first slice that needs them (V7 moderation).
-    raise NotImplementedError("AI_MODE=real: no real adapters yet")
+        return AI(router, BudgetGuard(ledger, router, provider_label="fake", free=True), adapters)
+    return AI(router, BudgetGuard(ledger, router), adapters)

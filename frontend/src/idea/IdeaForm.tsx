@@ -3,7 +3,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useAuth } from '../auth/context'
 import { signInPath } from '../auth/hooks'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, type Submission } from '../lib/api'
 import { useCurrentRound, useServerOffset } from '../round/hooks'
 import { useMyIdea, useSubmitIdea } from './hooks'
 import { ideaLength, MIN_IDEA_CHARS } from './length'
@@ -104,27 +104,61 @@ function IdeaBox({ roundId, pageNumber }: { roundId: string; pageNumber: number 
     )
   }
 
-  if (mine.data) {
+  const idea = mine.data
+  if (idea && idea.status !== 'rejected') {
+    const checking = idea.status === 'needs_review'
     return (
-      <section aria-labelledby={labelId} className={box} data-testid="idea-form" data-state="submitted">
+      <section
+        aria-labelledby={labelId}
+        className={box}
+        data-testid="idea-form"
+        data-state={checking ? 'checking' : 'submitted'}
+      >
         <h3 id={labelId} className="font-bold">
-          Your idea for page {pageNumber} is in
+          {checking ? `Your idea for page ${pageNumber} was received` : `Your idea for page ${pageNumber} is in`}
         </h3>
         <blockquote className="mt-2 border-l-4 border-amber-300 pl-3 text-stone-800" data-testid="my-idea">
-          {mine.data.body}
+          {idea.body}
         </blockquote>
         <p className="mt-2 text-xs text-stone-600">
-          When the round closes, the idea the most people suggested becomes the page. Ideas like yours are counted
-          together.
+          {checking
+            ? 'It’s being checked and will count once it clears. You don’t need to do anything.'
+            : 'When the round closes, the idea the most people suggested becomes the page. Ideas like yours are counted together.'}
         </p>
       </section>
     )
   }
 
-  return <IdeaEntry roundId={roundId} pageNumber={pageNumber} />
+  if (idea && idea.attempts_left === 0) {
+    return (
+      <section aria-labelledby={labelId} className={box} data-testid="idea-form" data-state="no-tries">
+        <h3 id={labelId} className="font-bold">
+          No more ideas for page {pageNumber}
+        </h3>
+        <p className="mt-2 text-sm text-stone-700" data-testid="rejection">
+          Your last idea couldn’t be used: {idea.reason}. You can suggest again for the next page.
+        </p>
+      </section>
+    )
+  }
+
+  return <IdeaEntry roundId={roundId} pageNumber={pageNumber} rejected={idea ?? null} />
 }
 
-function IdeaEntry({ roundId, pageNumber }: { roundId: string; pageNumber: number }) {
+function tries(n: number): string {
+  return `${n} ${n === 1 ? 'try' : 'tries'}`
+}
+
+function IdeaEntry({
+  roundId,
+  pageNumber,
+  rejected,
+}: {
+  roundId: string
+  pageNumber: number
+  /** The user's last idea this round, turned down by moderation. */
+  rejected: Submission | null
+}) {
   const [text, setText] = useState('')
   const config = useQuery({ queryKey: ['config'], queryFn: ({ signal }) => api.config(signal) })
   const submit = useSubmitIdea(roundId)
@@ -185,10 +219,17 @@ function IdeaEntry({ roundId, pageNumber }: { roundId: string; pageNumber: numbe
           {submit.isPending ? 'Sending…' : 'Send my idea'}
         </button>
       </div>
-      {submit.isError && (
+      {submit.isError ? (
         <p id={errorId} role="alert" className="mt-2 text-sm font-semibold text-rose-700">
           {errorText(submit.error)}
         </p>
+      ) : (
+        rejected && (
+          <p className="mt-2 text-sm text-rose-700" data-testid="rejection">
+            Your last idea couldn’t be used: {rejected.reason}. Try a different one ({tries(rejected.attempts_left)}{' '}
+            left this round).
+          </p>
+        )
       )}
       <p className="mt-2 text-xs text-stone-600">One idea per person per round. You can’t change it after sending.</p>
     </form>

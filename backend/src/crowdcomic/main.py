@@ -6,10 +6,12 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from crowdcomic.ai.router import ModelRouter
+from crowdcomic.ai.service import fake_adapters, real_adapters
 from crowdcomic.api.routes import router
 from crowdcomic.auth import TokenVerifier
 from crowdcomic.db.pool import open_pool
@@ -30,9 +32,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.pool = await open_pool(settings.database_url.get_secret_value())
         else:
             log.warning("DATABASE_URL not set; DB-backed endpoints return 503")
+        http: httpx.AsyncClient | None = None
+        if settings.ai_mode == "real":
+            http = httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0))
+            app.state.adapters = real_adapters(settings, http)
         try:
             yield
         finally:
+            if http is not None:
+                await http.aclose()
             if app.state.pool is not None:
                 await app.state.pool.close()
 
@@ -45,6 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.pool = None
     app.state.router = ModelRouter.load()  # fails fast on a bad models.yaml
+    # Real adapters (AI_MODE=real) replace these at startup; they need an HTTP client.
+    app.state.adapters = fake_adapters()
     app.state.verifier = TokenVerifier(settings.supabase_url) if settings.supabase_url else None
 
     @app.middleware("http")

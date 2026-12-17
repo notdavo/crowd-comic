@@ -18,8 +18,10 @@ from crowdcomic.ai.types import (
 )
 
 FAKE_EMBED_DIM = 1536
-# Words that make the fake moderator flag a text, so tests can exercise the reject path.
-FAKE_FLAG_WORDS = ("fake-flag",)
+# Words that steer the fake moderator, so tests and demos can exercise every path at $0:
+# a clear violation (rejected) and a borderline score (needs_review).
+FAKE_REJECT_WORDS = ("fake-flag", "fake-reject")
+FAKE_REVIEW_WORDS = ("fake-review",)
 
 
 def _digest(text: str) -> bytes:
@@ -47,10 +49,18 @@ class FakeEmbedder:
         return EmbedResult(vectors=vectors, usage=Usage(input_tokens=tokens_upper_bound(texts)))
 
 
+def _fake_scores(text: str) -> Moderation:
+    t = text.lower()
+    if any(w in t for w in FAKE_REJECT_WORDS):
+        return Moderation(flagged=True, categories={"hate": 0.99, "violence": 0.2})
+    if any(w in t for w in FAKE_REVIEW_WORDS):
+        return Moderation(flagged=True, categories={"harassment/threatening": 0.7})
+    return Moderation(flagged=False, categories={"violence": 0.02})
+
+
 class FakeModerator:
     async def moderate(self, *, model: str, texts: Sequence[str]) -> ModerationResult:
-        results = [Moderation(flagged=any(w in t.lower() for w in FAKE_FLAG_WORDS)) for t in texts]
-        return ModerationResult(results=results, usage=Usage())
+        return ModerationResult(results=[_fake_scores(t) for t in texts], usage=Usage())
 
 
 def _tiny_png(rgb: tuple[int, int, int]) -> bytes:
