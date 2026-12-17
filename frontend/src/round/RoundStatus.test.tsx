@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Round } from './api'
 import { roundPollInterval, PROCESSING_POLL_MS } from './hooks'
 import { RECHECK_AFTER_CLOSE_MS, RoundStatus } from './RoundStatus'
+import { processingText } from './processing'
 
 // TanStack Query notifies observers through the real setTimeout it captured at import, which
 // fake timers never flush. Microtasks are flushed by advanceTimersByTimeAsync.
@@ -85,14 +86,14 @@ describe('RoundStatus', () => {
     expect(roundApi.fetchCurrentRound).toHaveBeenCalledTimes(1)
     await act(() => vi.advanceTimersByTimeAsync(RECHECK_AFTER_CLOSE_MS))
     expect(roundApi.fetchCurrentRound).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('status')).toHaveTextContent('Page 2 is being made.')
+    expect(screen.getByRole('status')).toHaveTextContent('Writing page 2…')
   })
 
-  it('processing: says the page is being made', async () => {
+  it('processing: says the next page is being drawn', async () => {
     roundApi.fetchCurrentRound.mockResolvedValue(round({ status: 'illustrating', phase: 'processing' }))
     renderStatus()
     await settle()
-    expect(screen.getByRole('status')).toHaveTextContent('Round closed. Page 2 is being made.')
+    expect(screen.getByRole('status')).toHaveTextContent('Drawing the next page…')
     expect(screen.queryByRole('timer')).not.toBeInTheDocument()
     expect(time).not.toHaveBeenCalled() // no countdown, no clock request
   })
@@ -138,5 +139,19 @@ describe('roundPollInterval', () => {
     expect(roundPollInterval(round({ closes_at: new Date(now - 1).toISOString() }), now)).toBe(PROCESSING_POLL_MS)
     expect(roundPollInterval(round({ phase: 'processing', status: 'scripting' }), now)).toBe(PROCESSING_POLL_MS)
     expect(roundPollInterval(round({ phase: 'completed', status: 'published' }), now)).toBe(false)
+  })
+})
+
+describe('processingText', () => {
+  it.each([
+    ['closed', 'Round closed. Page 4 is being made.'],
+    ['clustering', 'Round closed. Page 4 is being made.'],
+    ['scripting', 'Writing page 4…'],
+    ['illustrating', 'Drawing the next page…'],
+    ['publishing', 'Page 4 is almost here…'],
+    ['waiting_budget', 'Page 4 is delayed.'],
+    ['failed', 'Page 4 is taking longer than usual.'],
+  ])('%s', (status, title) => {
+    expect(processingText(status, 4)[0]).toBe(title)
   })
 })

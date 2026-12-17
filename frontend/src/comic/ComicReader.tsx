@@ -6,7 +6,8 @@ import { ComicPanel } from './ComicPanel'
 import { pageKey, useComic, usePage, usePageIndex } from './hooks'
 import { comicHref, pageHref } from './urls'
 import { IdeaForm } from '../idea/IdeaForm'
-import { CrowdChoice } from '../round/CrowdChoice'
+import { CrowdChoice, PageOrigin } from '../round/CrowdChoice'
+import { useCurrentRound, useRefreshOnPublish } from '../round/hooks'
 import { RoundStatus } from '../round/RoundStatus'
 
 
@@ -141,6 +142,8 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
   const page = usePage(comicId, pageNumber)
   const index = usePageIndex(comicId)
   const qc = useQueryClient()
+  const round = useCurrentRound(comicId)
+  useRefreshOnPublish(comicId, round.data)
 
   const c: Comic | null | undefined = comic.data
   const n = pageNumber ?? page.data?.page_number // from the URL on deep links: keys work while loading
@@ -222,6 +225,7 @@ export function ComicReader({ slug, pageNumber }: { slug?: string; pageNumber?: 
               <p className="text-sm text-stone-800">{page.data.summary}</p>
             </div>
           )}
+          {page.data.round_id && <PageOrigin roundId={page.data.round_id} />}
         </section>
       )}
       {/* Read first, then suggest what happens next. */}

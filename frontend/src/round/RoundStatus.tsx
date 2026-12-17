@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { Countdown } from './Countdown'
 import { roundKey, useCurrentRound, useServerOffset } from './hooks'
+import { processingText } from './processing'
 
 export const RECHECK_AFTER_CLOSE_MS = 30_000
 
@@ -58,17 +59,14 @@ export function RoundStatus({ comicId, comicStatus }: { comicId: string; comicSt
   }
 
   // processing, or an open round whose countdown just hit zero
-  const delayed = r.status === 'waiting_budget'
+  const [title, detail] = processingText(r.status, n)
   return (
-    <section aria-label="Current round" className={box} data-testid="round-status" data-phase="processing">
+    <section aria-label="Current round" className={box} data-testid="round-status" data-phase="processing" data-status={r.status}>
       <p role="status" className="font-semibold">
-        {delayed ? `Page ${n} is delayed.` : `Round closed. Page ${n} is being made.`}
+        {title}
       </p>
-      <p className="text-xs text-stone-600">
-        {delayed
-          ? "Today's AI budget is used up; it will be drawn as soon as it resets."
-          : 'The ideas are in. The AI is writing and drawing the most suggested one now.'}
-      </p>
+      <p className="text-xs text-stone-600">{detail}</p>
     </section>
   )
 }
+

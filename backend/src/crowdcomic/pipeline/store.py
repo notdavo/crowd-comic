@@ -1,4 +1,4 @@
-"""The pipeline's SQL (V9, #77). The `rounds` table is the job queue.
+"""The pipeline's SQL (V9 #77, V10 #78). The `rounds` table is the job queue.
 
 A tick claims one round with `FOR UPDATE SKIP LOCKED` and stamps it with a lease (`lease_id`,
 `locked_until`). Every later write for that step names the lease, so a worker whose lease ran out
@@ -8,7 +8,8 @@ after a crash redoes the same work and overwrites the same rows."""
 import json
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import psycopg
@@ -16,11 +17,22 @@ from psycopg.rows import class_row, dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from crowdcomic.comic import Bubble, Panel
 from crowdcomic.pipeline.cluster import Group, Idea
 from crowdcomic.pipeline.review import ReviewItem, ReviewVerdict, StoryContext
+from crowdcomic.pipeline.script import CastMember, CrowdGroup, PastPage, ScriptContext
+from crowdcomic.rounds import next_close_at
 
-# States a tick can work on in this slice. `scripting` onwards arrives with V10.
-WORKABLE = ("closed", "reviewing", "clustering", "waiting_budget")
+# States a tick can work on (the rest are done, or wait for a person).
+WORKABLE = (
+    "closed",
+    "reviewing",
+    "clustering",
+    "scripting",
+    "illustrating",
+    "publishing",
+    "waiting_budget",
+)
 LEASE_SECONDS = 300
 BUDGET_WAIT_MINUTES = 30
 MAX_ATTEMPTS = 5
@@ -34,6 +46,9 @@ class Claimed:
     status: str
     attempts: int
     lease_id: uuid.UUID
+    script: dict[str, Any] | None = None
+    script_attempts: int = 0
+    panel_art: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -61,7 +76,7 @@ update public.rounds r
   from c
  where r.id = c.id
 returning r.id, r.comic_id, r.target_page_number, r.status::text as status, r.attempts,
-          r.lease_id
+          r.lease_id, r.script, r.script_attempts, r.panel_art
 """
 
 
@@ -112,6 +127,19 @@ class PgPipeline:
             (status, r.id, r.lease_id),
         )
         return await cur.fetchone() is not None
+
+    async def fail(self, r: Claimed, error: str) -> bool:
+        """Give up on the round now (an attempt cap was reached): it needs a person."""
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                """update public.rounds
+                      set status = 'failed', last_error = %s, locked_until = null,
+                          lease_id = null, next_attempt_at = null
+                    where id = %s and lease_id = %s
+                returning true""",
+                (error[:500], r.id, r.lease_id),
+            )
+            return await cur.fetchone() is not None
 
     async def wait_for_budget(self, r: Claimed, code: str) -> bool:
         """No budget (or AI switched off): park the round and resume this step later."""
@@ -290,3 +318,205 @@ class PgPipeline:
                 "update public.rounds set winning_cluster_id = %s where id = %s", (winner, r.id)
             )
             return await self._advance(conn, r, next_status)
+
+    # --- V10: script, art, publish ---------------------------------------------------------------
+
+    async def script_context(self, r: Claimed) -> ScriptContext:
+        """Everything the narrative model and the panel prompts need for this round's page."""
+        async with self._pool.connection() as conn:
+            cur = conn.cursor(row_factory=dict_row)
+            await cur.execute(
+                """select slug, title, premise, story_bible, style_guide, max_pages
+                     from public.comics where id = %s""",
+                (r.comic_id,),
+            )
+            comic = await cur.fetchone()
+            if comic is None:
+                raise LookupError(f"comic {r.comic_id} not found")
+            await cur.execute(
+                """select name, coalesce(personality, '') as personality, visual_descriptor,
+                          reference_image_path
+                     from public.characters where comic_id = %s order by name""",
+                (r.comic_id,),
+            )
+            cast = [CastMember(**row) for row in await cur.fetchall()]
+            await cur.execute(
+                """select id, page_number, caption, summary from public.pages
+                    where comic_id = %s and is_published and page_number < %s
+                    order by page_number""",
+                (r.comic_id, r.target_page_number),
+            )
+            page_rows = await cur.fetchall()
+            previous_panels: list[Panel] = []
+            if page_rows:
+                await cur.execute(
+                    """select panel_index, image_path, width, height, alt_text, bubbles
+                         from public.panels where page_id = %s order by panel_index""",
+                    (page_rows[-1]["id"],),
+                )
+                previous_panels = [
+                    Panel(
+                        **{k: v for k, v in row.items() if k != "bubbles"},
+                        bubbles=tuple(Bubble.model_validate(b) for b in row["bubbles"]),
+                    )
+                    for row in await cur.fetchall()
+                ]
+            await cur.execute(
+                """select script->>'continuity_notes' as notes from public.rounds
+                    where comic_id = %s and target_page_number = %s""",
+                (r.comic_id, r.target_page_number - 1),
+            )
+            notes_row = await cur.fetchone()
+            await cur.execute(
+                """select c.rank, c.label, c.unique_user_count,
+                          coalesce(array(select s.body from unnest(c.representative_ids)
+                                           with ordinality as u(id, n)
+                                           join public.submissions s on s.id = u.id
+                                          order by u.n), '{}') as ideas
+                     from public.clusters c
+                    where c.round_id = %s and c.rank <= 3 order by c.rank""",
+                (r.id,),
+            )
+            groups = await cur.fetchall()
+        if not groups or groups[0]["rank"] != 1:
+            raise LookupError(f"round {r.id} has no winning group")
+        as_group = [
+            CrowdGroup(g["label"], g["unique_user_count"], list(g["ideas"])) for g in groups
+        ]
+        return ScriptContext(
+            comic_id=r.comic_id,
+            slug=comic["slug"],
+            title=comic["title"],
+            premise=comic["premise"],
+            story_bible=comic["story_bible"] or {},
+            style_guide=comic["style_guide"],
+            max_pages=int(comic["max_pages"]),
+            page_number=r.target_page_number,
+            cast=cast,
+            pages=[PastPage(p["page_number"], p["caption"], p["summary"]) for p in page_rows],
+            previous_panels=previous_panels,
+            previous_notes=(notes_row or {}).get("notes") or "",
+            winner=as_group[0],
+            runner_ups=as_group[1:],
+        )
+
+    async def count_script_attempt(self, r: Claimed) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                """update public.rounds set script_attempts = script_attempts + 1
+                    where id = %s and lease_id = %s""",
+                (r.id, r.lease_id),
+            )
+
+    async def save_script(self, r: Claimed, script: dict[str, Any], next_status: str) -> bool:
+        """Store the validated script (counting the attempt) and move on, under the lease."""
+        async with self._pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                """update public.rounds
+                      set script = %s, script_attempts = script_attempts + 1,
+                          panel_art = '{}'::jsonb
+                    where id = %s and lease_id = %s
+                returning true""",
+                (Jsonb(script), r.id, r.lease_id),
+            )
+            if await cur.fetchone() is None:
+                return False
+            return await self._advance(conn, r, next_status)
+
+    async def record_panel(self, r: Claimed, index: int, entry: dict[str, Any]) -> bool:
+        """Merge one panel's progress (drawn path, or a used attempt) into `panel_art`."""
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                """update public.rounds
+                      set panel_art = panel_art || jsonb_build_object(%s::text, %s::jsonb)
+                    where id = %s and lease_id = %s
+                returning true""",
+                (str(index), Jsonb(entry), r.id, r.lease_id),
+            )
+            return await cur.fetchone() is not None
+
+    async def publish(
+        self,
+        r: Claimed,
+        *,
+        caption: str,
+        summary: str,
+        panels: Sequence[Panel],
+        now: datetime,
+    ) -> bool:
+        """One transaction: the page and its panels go live, the round is `published`, and the
+        next round opens (or, after the last page, the comic is completed). Safe to repeat: a
+        page that already exists for this round is reused, and panels are only added once."""
+        async with self._pool.connection() as conn, conn.transaction():
+            held = await conn.execute(
+                "select 1 from public.rounds where id = %s and lease_id = %s for update",
+                (r.id, r.lease_id),
+            )
+            if await held.fetchone() is None:
+                return False
+            cur = await conn.execute(
+                """insert into public.pages
+                     (comic_id, page_number, round_id, caption, summary, is_published,
+                      published_at)
+                   values (%s, %s, %s, %s, %s, true, %s)
+                   on conflict (comic_id, page_number) do nothing
+                   returning id""",
+                (r.comic_id, r.target_page_number, r.id, caption, summary, now),
+            )
+            row = await cur.fetchone()
+            if row is None:  # published before (a retry after a crash), or a clash
+                cur = await conn.execute(
+                    """select id, round_id from public.pages
+                        where comic_id = %s and page_number = %s""",
+                    (r.comic_id, r.target_page_number),
+                )
+                existing = await cur.fetchone()
+                if existing is None or existing[1] != r.id:
+                    raise RuntimeError(
+                        f"page {r.target_page_number} already exists from another round"
+                    )
+                row = existing
+            page_id = row[0]
+            for p in panels:
+                await conn.execute(
+                    """insert into public.panels
+                         (page_id, panel_index, image_path, width, height, bubbles, alt_text)
+                       values (%s, %s, %s, %s, %s, %s, %s)
+                       on conflict (page_id, panel_index) do nothing""",
+                    (
+                        page_id,
+                        p.panel_index,
+                        p.image_path,
+                        p.width,
+                        p.height,
+                        Jsonb([b.model_dump(exclude_none=True) for b in p.bubbles]),
+                        p.alt_text,
+                    ),
+                )
+            if not await self._advance(conn, r, "published"):
+                return False
+            cur = await conn.execute(
+                """update public.comics set status = 'completed'
+                    where id = %s and status = 'active' and max_pages <= %s
+                returning true""",
+                (r.comic_id, r.target_page_number),
+            )
+            if await cur.fetchone() is None:
+                await conn.execute(
+                    """insert into public.rounds
+                         (comic_id, target_page_number, opens_at, closes_at)
+                       select c.id, %(next)s, %(now)s, %(closes)s
+                         from public.comics c
+                        where c.id = %(comic)s and c.status = 'active'
+                          and c.max_pages >= %(next)s
+                          and not exists (select 1 from public.rounds o
+                                           where o.comic_id = c.id and o.status = 'open')
+                       on conflict (comic_id, target_page_number) do nothing""",
+                    {
+                        "comic": r.comic_id,
+                        "next": r.target_page_number + 1,
+                        "now": now,
+                        "closes": next_close_at(now),
+                    },
+                )
+            return True

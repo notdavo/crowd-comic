@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { api } from '../lib/api'
 import { fetchCrowdChoice, fetchCurrentRound, type Round } from './api'
 import { measureOffset } from './clock'
@@ -55,4 +56,22 @@ export function useCrowdChoice(roundId: string | undefined, status: string | und
     enabled: !!roundId,
     staleTime: 5 * 60_000,
   })
+}
+
+/**
+ * When the round the reader was watching stops processing (its page was published, so a newer
+ * round took its place or it completed), reload the pages: the new page appears without a reload.
+ */
+export function useRefreshOnPublish(comicId: string | undefined, round: Round | null | undefined) {
+  const qc = useQueryClient()
+  const prev = useRef<Round | null | undefined>(undefined)
+  useEffect(() => {
+    const before = prev.current
+    prev.current = round
+    if (!comicId || !round || before?.phase !== 'processing') return
+    if (round.id === before.id && round.phase === 'processing') return
+    void qc.invalidateQueries({ queryKey: ['page', comicId] })
+    void qc.invalidateQueries({ queryKey: ['pageIndex', comicId] })
+    void qc.invalidateQueries({ queryKey: ['comic'] }) // the last page completes the comic
+  }, [qc, comicId, round])
 }

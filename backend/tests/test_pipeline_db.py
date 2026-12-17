@@ -165,12 +165,15 @@ def pipeline(pool: AsyncConnectionPool, ai: AI | None = None, **settings: Any) -
 
 
 async def run_until_stuck(p: Pipeline, w: World, limit: int = 6) -> list[str]:
+    """Tick until nothing happens, or the round reaches `scripting` (V10 is test_publish_db)."""
     steps = []
     for _ in range(limit):
         report = await p.tick(only_round=w.round_id)
         if report.round_id is None:
             break
         steps.append(f"{report.step}->{report.status}")
+        if report.status == "scripting":
+            break
     return steps
 
 
@@ -241,9 +244,6 @@ async def test_a_closed_round_is_reviewed_clustered_and_ranked(
         "cluster_label",
     }
     assert all(p == "fake" and c == 0 for _, p, c in used)  # fake mode never spends
-
-    # Nothing left to do for this round in V9.
-    assert (await pipeline(pool).tick(only_round=w.round_id)).outcome == "idle"
 
 
 async def test_a_round_without_ideas_ends_as_no_ideas(

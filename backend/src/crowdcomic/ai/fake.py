@@ -2,11 +2,8 @@
 budget guard and ledger are exercised exactly as with real providers."""
 
 import hashlib
-import io
 import json
 import re
-import struct
-import zlib
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -32,6 +29,10 @@ FAKE_HARM_WORDS = ("fake-harm", *FAKE_REJECT_WORDS)
 # "[n] text", and groups introduced by "Group n:".
 _IDEA_LINE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
 _GROUP = re.compile(r"^Group (\d+):\s*$", re.MULTILINE)
+# crowdcomic.pipeline.script: cast lines, the crowd's choice and the page being written.
+_CAST = re.compile(r"^- ([^:\n]{1,40}): ", re.MULTILINE)
+_CHOICE = re.compile(r"^The crowd's choice, suggested by \d+ \w+: (.*)$", re.MULTILINE)
+_PAGE = re.compile(r"^Write page (\d+)\.$", re.MULTILINE)
 
 
 def _digest(text: str) -> bytes:
@@ -64,10 +65,59 @@ def _fake_labels(prompt: str) -> dict[str, Any]:
     return {"labels": labels}
 
 
+def _fake_script(prompt: str) -> dict[str, Any]:
+    """A plain but valid 3-panel page that acts out the crowd's choice with the cast."""
+    cast_block = prompt.split("<cast>", 1)[-1].split("</cast>", 1)[0]
+    names = _CAST.findall(cast_block) or ["Someone"]
+    choice = _CHOICE.search(prompt)
+    idea = " ".join((choice.group(1) if choice else "something happens").split()[:12])
+    page = _PAGE.search(prompt)
+    n = page.group(1) if page else "?"
+    a, b = names[0], names[1] if len(names) > 1 else names[0]
+    duo = [a, b] if a != b else [a]
+
+    def who(*cast: tuple[str, str]) -> list[dict[str, str]]:
+        return [{"name": c, "position": pos, "pose": "standing", "look": ""} for c, pos in cast]
+
+    pair = who((a, "left"), (b, "right")) if len(duo) == 2 else who((a, "center"))
+    return {
+        "caption": f"Page {n}",
+        "panels": [
+            {
+                "setting": "the same place as before",
+                "action": f"{a} has an idea: {idea}",
+                "camera": "medium shot",
+                "characters": pair,
+                "bubbles": [{"kind": "speech", "speaker": a, "text": "I know what to do next."}],
+                "alt_text": f"{' and '.join(duo)} stand together, thinking.",
+            },
+            {
+                "setting": "the same place as before",
+                "action": idea,
+                "camera": "wide shot",
+                "characters": pair,
+                "bubbles": [{"kind": "caption", "speaker": "", "text": "And so it happened."}],
+                "alt_text": f"{' and '.join(duo)} in the middle of the action.",
+            },
+            {
+                "setting": "the same place as before",
+                "action": f"{b} reacts",
+                "camera": "close-up",
+                "characters": who((b, "center")),
+                "bubbles": [{"kind": "speech", "speaker": b, "text": "What happens now?"}],
+                "alt_text": f"A close-up of {b}, surprised.",
+            },
+        ],
+        "summary": f"{' and '.join(duo)} follow the crowd's idea: {idea}.",
+        "continuity_notes": f"Page {n} acted out: {idea}",
+    }
+
+
 # Structured answers by schema title, so the pipeline's parsing runs for real at $0.
 FAKE_RESPONDERS: dict[str, Callable[[str], dict[str, Any]]] = {
     "borderline_review": _fake_review,
     "cluster_labels": _fake_labels,
+    "page_script": _fake_script,
 }
 
 
@@ -136,21 +186,43 @@ class FakeModerator:
         return ModerationResult(results=[_fake_scores(t) for t in texts], usage=Usage())
 
 
-def _tiny_png(rgb: tuple[int, int, int]) -> bytes:
-    """A valid 8x8 single-color PNG, built without Pillow."""
+_FIGURE = re.compile(r"^- (.+?), (on the left|in the center|on the right): ", re.MULTILINE)
+_SPOT = {"on the left": 0.28, "in the center": 0.5, "on the right": 0.72}
 
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
 
-    w = h = 8
-    rows = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
-    out = io.BytesIO()
-    out.write(b"\x89PNG\r\n\x1a\n")
-    out.write(chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)))
-    out.write(chunk(b"IDAT", zlib.compress(rows)))
-    out.write(chunk(b"IEND", b""))
-    return out.getvalue()
+def _placeholder_panel(prompt: str, size: str) -> bytes:
+    """A placeholder in the comic's style, drawn in code: the panel's characters as stick
+    figures where the prompt puts them (Mia and Bolt get their markers), plus a pastel prop
+    whose colour comes from the prompt, so different panels look different. Top third empty."""
+    from crowdcomic.seed import art  # Pillow; only needed when a fake image is drawn
+
+    w, h = (int(x) for x in size.split("x"))
+    d = _digest(prompt)
+    figures = _FIGURE.findall(prompt)
+
+    def draw(c: art.Canvas) -> None:
+        g = h * 0.88
+        art.ground_line(c, g)
+        prop_x = w * (0.15 + 0.7 * d[3] / 255)
+        tint = (150 + d[0] % 100, 150 + d[1] % 100, 150 + d[2] % 100)
+        c.circle((prop_x, g - 60), 50, tint)
+        for name, where in figures:
+            x, s = w * _SPOT[where], min(w, h) / 1024
+            if "bolt" in name.lower():
+                art.bolt(c, x, g, s)
+            elif "mia" in name.lower():
+                art.mia(c, x, g, s, arms=("down", "up", "reach", "point")[d[4] % 4])
+            else:
+                _stick(c, x, g, s)
+
+    def _stick(c: art.Canvas, x: float, ground: float, s: float) -> None:
+        hip, neck = ground - 130 * s, ground - 300 * s
+        c.line([(x - 55 * s, ground), (x, hip), (x + 55 * s, ground)])
+        c.line([(x, hip), (x, neck)])
+        c.line([(x - 70 * s, neck + 135 * s), (x, neck + 25 * s), (x + 70 * s, neck + 135 * s)])
+        c.circle((x, neck - 50 * s), 48 * s)
+
+    return art.render(draw, (w, h))
 
 
 class FakeImage:
@@ -163,5 +235,5 @@ class FakeImage:
         quality: str,
         references: Sequence[bytes] = (),
     ) -> ImageResult:
-        d = _digest(prompt)
-        return ImageResult(png=_tiny_png((d[0], d[1], d[2])), usage=Usage(images=1))
+        png = _placeholder_panel(prompt, size)
+        return ImageResult(data=png, usage=Usage(images=1), mime="image/png")
