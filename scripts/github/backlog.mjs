@@ -15,7 +15,8 @@ export const MILESTONES = [
   { title: "V5 Hardening & Launch", description: "Security, observability, free-tier risks, evals, docs and the first public comic." },
 ];
 
-export const LABELS = [...V1_LABELS, { name: "vertical-slice", color: "0e8a16", description: "End-to-end: DB + API + UI + tests, deployable" }];
+export const LABELS = [...V1_LABELS, { name: "vertical-slice", color: "0e8a16", description: "End-to-end: DB + API + UI + tests, deployable" },
+  { name: "area:design", color: "f7c6e0", description: "Visual design, look & feel" }];
 
 export const DOD = `**Definition of Done (every slice)**
 - [ ] DB: migration + RLS policies + SQL/RLS tests (if the slice touches data)
@@ -173,6 +174,17 @@ const SLICES = [
       db: ["comics.status draft → active transitions; constraints"],
       frontend: ["Admin wizard: premise → bible review → references → page 1 → activate"],
     }),
+  // Owner request 2026-12-16: decide the site's look together once the full flow works, before launch.
+  slice("V15", "V5 Hardening & Launch", "Slice: visual design of the site (owner review first)", ["V10"],
+    [],
+    "As a visitor, the site looks like a finished comic product, not a prototype: a consistent visual identity around the comic page.",
+    {
+      design: ["**Start with a discussion with the owner** (Claude raises it when the flow is nearly done): references, mood, what to keep from the prototype",
+        "Visual identity: typography, palette, logo/wordmark, round banner, page frame, header/footer; light/dark decision",
+        "Mockup of home, reader, submit and round states, approved by the owner before building"],
+      frontend: ["Apply the approved design (Tailwind theme tokens + components); keep a11y (contrast, focus) and mobile-first",
+        "Update vitest/Playwright selectors and visual checks; Lighthouse ≥ 95 on mobile"],
+    }),
 ];
 
 // Items kept from v1 (not horizontal layers), with remapped milestones/deps.
@@ -186,7 +198,7 @@ const KEEP = {
   "M5-6": { milestone: "V5 Hardening & Launch", deps: ["V11"] },
   "M6-1": { milestone: "V5 Hardening & Launch", deps: ["V10"] },
   "M6-2": { milestone: "V5 Hardening & Launch", deps: ["M6-1", "V13"] },
-  "M6-3": { milestone: "V5 Hardening & Launch", deps: ["M5-4", "M5-6", "V11"] },
+  "M6-3": { milestone: "V5 Hardening & Launch", deps: ["M5-4", "M5-6", "V11", "V15"] },
 };
 const ARCH = (s) => `\n\n_Ref: [docs/ARCHITECTURE.md §${s}](https://github.com/notdavo/crowd-comic/blob/main/docs/ARCHITECTURE.md)_`;
 
