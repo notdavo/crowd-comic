@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
+import { UserMenu } from '../auth/UserMenu'
 import { ComicReader } from '../comic/ComicReader'
 import { api } from '../lib/api'
 import { parsePageNumber } from '../comic/urls'
@@ -36,9 +37,12 @@ export function HomePage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-8 px-4 py-8 sm:px-6 sm:py-12">
       <header>
-        <h1 className="text-4xl font-black tracking-tight">
-          <Link to="/">CrowdComic</Link>
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-4xl font-black tracking-tight">
+            <Link to="/">CrowdComic</Link>
+          </h1>
+          <UserMenu />
+        </div>
         <p className="mt-2 text-stone-600">
           One idea per person per day. The most suggested idea becomes the next page, drawn by AI.
         </p>

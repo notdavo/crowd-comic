@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from crowdcomic.api.routes import router
+from crowdcomic.auth import TokenVerifier
 from crowdcomic.db.pool import open_pool
 from crowdcomic.logging_setup import configure_logging, request_id_var
 from crowdcomic.settings import Settings, get_settings
@@ -42,6 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.pool = None
+    app.state.verifier = TokenVerifier(settings.supabase_url) if settings.supabase_url else None
 
     @app.middleware("http")
     async def request_context(
