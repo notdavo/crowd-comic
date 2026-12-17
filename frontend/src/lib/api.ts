@@ -29,13 +29,19 @@ export interface Me {
   created_at: string
 }
 
-/** The caller's own idea for a round (V5). */
+/**
+ * The caller's own idea for a round (V5): the one in play, else their latest rejected one (V7).
+ * `needs_review`: received and being checked. `rejected`: turned down by moderation, `reason` says
+ * why. `attempts_left`: how many more ideas may still be sent this round after rejections.
+ */
 export interface Submission {
   id: string
   round_id: string
   body: string
   status: 'accepted' | 'needs_review' | 'rejected'
   created_at: string
+  reason: string | null
+  attempts_left: number
 }
 
 export class ApiError extends Error {

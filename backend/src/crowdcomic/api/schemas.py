@@ -57,13 +57,29 @@ class IdeaIn(BaseModel):
 
 
 class Submission(BaseModel):
-    """The caller's own idea for a round."""
+    """The caller's own idea for a round: the one in play, else their latest rejected one.
+
+    `needs_review`: received and being checked (borderline, or moderation couldn't run yet).
+    `rejected`: turned down by moderation; `reason` says why. `attempts_left` is how many more
+    ideas the caller may still send this round after rejections (D6)."""
 
     id: uuid.UUID
     round_id: uuid.UUID
     body: str
     status: Literal["accepted", "needs_review", "rejected"]
     created_at: datetime
+    reason: str | None = None
+    attempts_left: int = Field(ge=0)
+
+
+class ModerationRun(BaseModel):
+    """Result of moderating ideas that were saved while AI was unavailable (admin)."""
+
+    checked: int
+    accepted: int
+    needs_review: int
+    rejected: int
+    stopped: str | None
 
 
 class ApiErrorBody(BaseModel):

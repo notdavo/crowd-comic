@@ -9,6 +9,8 @@ Rules:
   reservation is settled at its full estimate. Never undercount.
 * If settling itself fails, the row stays `reserved`; the next reservation counts it as stale at
   its estimate after 15 min.
+* Fake mode (`free=True`): the same flow (kill switch, ledger row, settle) at $0 reserved and $0
+  settled, so demos and tests never use the real daily budget.
 """
 
 import logging
@@ -29,12 +31,18 @@ AiStatus = Literal["ok", "paused", "budget_exhausted"]
 
 class BudgetGuard:
     def __init__(
-        self, ledger: BudgetLedger, router: ModelRouter, provider_label: str | None = None
+        self,
+        ledger: BudgetLedger,
+        router: ModelRouter,
+        provider_label: str | None = None,
+        *,
+        free: bool = False,
     ) -> None:
         self._ledger = ledger
         self._router = router
         # Fake mode records `fake` as the provider so the ledger never mixes fake and real spend.
         self._provider_label = provider_label
+        self._free = free
 
     async def run[T](
         self,
@@ -45,6 +53,8 @@ class BudgetGuard:
         comic_id: uuid.UUID | None = None,
         round_id: uuid.UUID | None = None,
     ) -> T:
+        if self._free:
+            estimate_usd = Decimal(0)
         usage_id = await self._ledger.reserve(
             task=route.task,
             provider=self._provider_label or route.provider,
@@ -67,7 +77,7 @@ class BudgetGuard:
             s = Settlement(cost_usd=estimate_usd, latency_ms=elapsed(), error=type(exc).__name__)
             await self._safe(self._ledger.settle(usage_id, s), usage_id)
             raise
-        cost = self._router.cost(route, usage)
+        cost = Decimal(0) if self._free else self._router.cost(route, usage)
         if cost > estimate_usd:
             log.warning(
                 "ai call cost more than reserved",

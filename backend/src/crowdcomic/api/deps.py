@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from crowdcomic.ai.router import ModelRouter
+from crowdcomic.ai.service import AI, Adapters, build_ai
 from crowdcomic.auth import InvalidToken, JwksUnavailable, TokenVerifier
 from crowdcomic.budget.ledger import BudgetLedger, PgBudgetLedger
 from crowdcomic.db.app_settings import PgAppSettings, SettingsReader
@@ -47,6 +48,16 @@ def get_budget_ledger(request: Request) -> BudgetLedger:
 def get_router(request: Request) -> ModelRouter:
     router: ModelRouter = request.app.state.router
     return router
+
+
+def get_ai(
+    request: Request,
+    ledger: Annotated[BudgetLedger, Depends(get_budget_ledger)],
+    router: Annotated[ModelRouter, Depends(get_router)],
+) -> AI:
+    """The guarded AI facade: the only way an endpoint can reach a model."""
+    adapters: Adapters = request.app.state.adapters
+    return build_ai(request.app.state.settings, ledger, router, adapters)
 
 
 def get_verifier(request: Request) -> TokenVerifier:

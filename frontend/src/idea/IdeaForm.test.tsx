@@ -20,7 +20,17 @@ const ROUND: Round = {
   status: 'open',
   phase: 'open',
 }
-const MINE = { id: 's1', round_id: 'r1', body: 'Mia opens the hatch', status: 'accepted', created_at: '2026-12-16T01:00:00Z' }
+const MINE = {
+  id: 's1',
+  round_id: 'r1',
+  body: 'Mia opens the hatch',
+  status: 'accepted',
+  created_at: '2026-12-16T01:00:00Z',
+  reason: null,
+  attempts_left: 3,
+}
+const HATE = 'it attacks people for who they are'
+const REJECTED = { ...MINE, id: 's0', body: 'A rejected idea', status: 'rejected', reason: HATE, attempts_left: 2 }
 const session = { access_token: 'tok-1', user: { id: 'u1' } } as unknown as Session
 
 type Reply = { status?: number; json: unknown }
@@ -143,6 +153,52 @@ describe('IdeaForm', () => {
     mineReply = { status: 403, json: { detail: 'email not confirmed' } }
     renderForm(true)
     expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your email address to suggest ideas.')
+  })
+
+  it('a borderline idea shows as received and being checked', async () => {
+    const user = userEvent.setup()
+    submitReply = { status: 201, json: { ...MINE, status: 'needs_review' } }
+    renderForm(true)
+    await user.type(await screen.findByRole('textbox'), 'Mia opens the hatch')
+    await user.click(screen.getByRole('button', { name: 'Send my idea' }))
+    expect(await screen.findByText('Your idea for page 2 was received')).toBeInTheDocument()
+    expect(screen.getByTestId('idea-form')).toHaveAttribute('data-state', 'checking')
+    expect(screen.getByText(/being checked and will count once it clears/)).toBeInTheDocument()
+  })
+
+  it('a rejected idea explains why, keeps the text, and lets the person try again', async () => {
+    const user = userEvent.setup()
+    renderForm(true)
+    const field = await screen.findByRole('textbox')
+    await user.type(field, 'A rejected idea')
+    const message = `This idea can’t be used: ${HATE}. Try a different one (2 tries left this round).`
+    submitReply = { status: 422, json: { detail: { code: 'moderation_rejected', message, attempts_left: 2 } } }
+    mineReply = { json: REJECTED }
+    await user.click(screen.getByRole('button', { name: 'Send my idea' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(field).toHaveValue('A rejected idea')
+
+    await user.clear(field) // editing clears the error; the notice from the idea on file remains
+    expect(await screen.findByTestId('rejection')).toHaveTextContent(`couldn’t be used: ${HATE}. Try a different one (2 tries left`)
+    await user.type(field, 'Mia opens the hatch')
+    submitReply = { status: 201, json: { ...MINE, attempts_left: 2 } }
+    await user.click(screen.getByRole('button', { name: 'Send my idea' }))
+    expect(await screen.findByTestId('my-idea')).toHaveTextContent('Mia opens the hatch')
+  })
+
+  it('after a reload, a rejected idea on file shows its reason above the form', async () => {
+    mineReply = { json: { ...REJECTED, attempts_left: 1 } }
+    renderForm(true)
+    expect(await screen.findByTestId('rejection')).toHaveTextContent('(1 try left this round)')
+    expect(screen.getByRole('button', { name: 'Send my idea' })).toBeInTheDocument()
+  })
+
+  it('with no tries left, says so instead of showing the form', async () => {
+    mineReply = { json: { ...REJECTED, attempts_left: 0 } }
+    renderForm(true)
+    expect(await screen.findByText('No more ideas for page 2')).toBeInTheDocument()
+    expect(screen.getByTestId('rejection')).toHaveTextContent(`${HATE}. You can suggest again for the next page.`)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
   it('hides itself when the round is not open', async () => {

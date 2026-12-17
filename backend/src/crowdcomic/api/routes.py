@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import logging
 import uuid
+from dataclasses import asdict
 from datetime import UTC, datetime
 from importlib.metadata import version
 from typing import Annotated, Literal
@@ -12,8 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from crowdcomic.ai.router import ModelRouter
+from crowdcomic.ai.service import AI
 from crowdcomic.api.deps import (
+    AdminUser,
     CurrentUser,
+    get_ai,
     get_budget_ledger,
     get_pool,
     get_router,
@@ -26,6 +30,7 @@ from crowdcomic.api.schemas import (
     IdeaIn,
     Me,
     MeUpdate,
+    ModerationRun,
     PublicConfig,
     ServerTime,
     Submission,
@@ -33,9 +38,18 @@ from crowdcomic.api.schemas import (
 from crowdcomic.budget.guard import ai_status
 from crowdcomic.budget.ledger import BudgetLedger
 from crowdcomic.db.app_settings import SettingsReader
-from crowdcomic.db.submissions import SubmissionRecord, SubmissionRepo, SubmitError
+from crowdcomic.db.submissions import (
+    MAX_REJECTIONS_PER_ROUND,
+    Slot,
+    SubmissionRecord,
+    SubmissionRepo,
+    SubmitError,
+    SubmitErrorCode,
+)
 from crowdcomic.db.users import UserRecord, UserRepo
 from crowdcomic.ideas import IdeaRejected, clean_idea
+from crowdcomic.moderation.policy import reason_text
+from crowdcomic.moderation.service import moderate_idea, moderate_pending
 from crowdcomic.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -146,21 +160,56 @@ _SUBMIT_ERRORS: dict[str, tuple[int, str]] = {
         "Someone already sent exactly this idea. Put it in your own words: similar ideas are "
         "counted together.",
     ),
+    "no_attempts_left": (
+        status.HTTP_409_CONFLICT,
+        "You've used all your tries for this round. You can suggest again for the next page.",
+    ),
 }
+
+
+def _plural_tries(n: int) -> str:
+    return f"{n} {'try' if n == 1 else 'tries'}"
+
+
+def _rejected_message(reason: str | None, attempts_left: int) -> str:
+    text = f"This idea can't be used: {reason_text(reason)}."
+    if attempts_left > 0:
+        return f"{text} Try a different one ({_plural_tries(attempts_left)} left this round)."
+    return f"{text} That was your last try this round. You can suggest again for the next page."
 
 
 def _error(code: int, kind: str, message: str) -> HTTPException:
     return HTTPException(code, {"code": kind, "message": message})
 
 
-def _submission(rec: SubmissionRecord) -> Submission:
+def _submission(rec: SubmissionRecord, rejections: int) -> Submission:
     return Submission(
         id=rec.id,
         round_id=rec.round_id,
         body=rec.body,
         status=rec.status,
         created_at=rec.created_at,
+        reason=reason_text(rec.reason) if rec.status == "rejected" else None,
+        attempts_left=max(0, MAX_REJECTIONS_PER_ROUND - rejections),
     )
+
+
+def _slot_refusal(slot: Slot) -> SubmitErrorCode | None:
+    """Why the idea can't be stored, checked before any AI call is spent on it."""
+    if slot.round == "missing":
+        return "round_not_found"
+    if slot.round == "closed":
+        return "round_closed"
+    if slot.has_live:
+        return "already_submitted"
+    if slot.rejections >= MAX_REJECTIONS_PER_ROUND:
+        return "no_attempts_left"
+    return None
+
+
+def _db_unavailable(what: str, exc: Exception) -> HTTPException:
+    log.warning(what, extra={"error": type(exc).__name__})
+    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database unavailable")
 
 
 def ip_hash(request: Request) -> str | None:
@@ -187,8 +236,14 @@ async def submit_idea(
     response: Response,
     reader: Annotated[SettingsReader, Depends(get_settings_reader)],
     repo: Annotated[SubmissionRepo, Depends(get_submission_repo)],
+    ai: Annotated[AI, Depends(get_ai)],
 ) -> Submission:
-    """Send the signed-in user's one idea for an open round. A second one is a 409."""
+    """Send the signed-in user's one idea for an open round. A second one is a 409.
+
+    Free rules first (422), then the slot checks (no AI call is spent on an idea that can't be
+    stored), then moderation: accepted, needs_review (borderline, or AI unavailable: the idea is
+    kept and checked later) or rejected (422 `moderation_rejected`, the slot stays free until
+    the user's third rejection this round, D6)."""
     response.headers["Cache-Control"] = "private, no-store"
     try:
         max_chars = int((await reader.get_many(["max_idea_chars"]))["max_idea_chars"])
@@ -200,15 +255,37 @@ async def submit_idea(
     except IdeaRejected as exc:
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, exc.code, exc.message) from exc
     try:
-        rec = await repo.create(round_id, user.id, idea, ip_hash(request))
+        slot = await repo.slot(round_id, user.id)
+    except (PoolTimeout, psycopg.Error) as exc:
+        raise _db_unavailable("slot check failed", exc) from exc
+    early = _slot_refusal(slot)
+    if early is not None:
+        code, message = _SUBMIT_ERRORS[early]
+        raise _error(code, early, message)
+
+    verdict = await moderate_idea(ai, idea.body, round_id=round_id)
+    try:
+        rec = await repo.create(round_id, user.id, idea, ip_hash(request), verdict)
     except SubmitError as exc:
         code, message = _SUBMIT_ERRORS[exc.code]
         raise _error(code, exc.code, message) from exc
     except (PoolTimeout, psycopg.Error) as exc:
-        log.warning("submission insert failed", extra={"error": type(exc).__name__})
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database unavailable") from exc
-    log.info("idea submitted", extra={"round_id": str(round_id), "submission_id": str(rec.id)})
-    return _submission(rec)
+        raise _db_unavailable("submission insert failed", exc) from exc
+    log.info(
+        "idea submitted",
+        extra={"round_id": str(round_id), "submission_id": str(rec.id), "status": rec.status},
+    )
+    if rec.status == "rejected":
+        left = max(0, MAX_REJECTIONS_PER_ROUND - (slot.rejections + 1))
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {
+                "code": "moderation_rejected",
+                "message": _rejected_message(rec.reason, left),
+                "attempts_left": left,
+            },
+        )
+    return _submission(rec, slot.rejections)
 
 
 @router.get("/api/rounds/{round_id}/submissions/me", tags=["ideas"])
@@ -218,11 +295,30 @@ async def my_idea(
     response: Response,
     repo: Annotated[SubmissionRepo, Depends(get_submission_repo)],
 ) -> Submission | None:
-    """The signed-in user's idea for the round, or null if they haven't sent one."""
+    """The signed-in user's idea for the round (the one in play, else their latest rejected one,
+    with its reason), or null if they haven't sent one."""
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        rec = await repo.get_mine(round_id, user.id)
+        mine = await repo.get_mine(round_id, user.id)
     except (PoolTimeout, psycopg.Error) as exc:
-        log.warning("submission read failed", extra={"error": type(exc).__name__})
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database unavailable") from exc
-    return _submission(rec) if rec else None
+        raise _db_unavailable("submission read failed", exc) from exc
+    return _submission(mine.record, mine.rejections) if mine.record else None
+
+
+# --- Moderation (V7, #75) -------------------------------------------------------------------------
+
+
+@router.post("/api/admin/moderation/pending", tags=["admin"], responses={503: {}})
+async def run_pending_moderation(
+    admin: AdminUser,
+    repo: Annotated[SubmissionRepo, Depends(get_submission_repo)],
+    ai: Annotated[AI, Depends(get_ai)],
+) -> ModerationRun:
+    """Moderate ideas saved while AI was unavailable (the tick's reviewing step does the same).
+    Uses only the free moderation model; still budget-guarded and logged."""
+    try:
+        run = await moderate_pending(ai, repo)
+    except (PoolTimeout, psycopg.Error) as exc:
+        raise _db_unavailable("pending moderation failed", exc) from exc
+    log.info("pending moderation", extra={"admin": str(admin.id), **asdict(run)})
+    return ModerationRun(**asdict(run))

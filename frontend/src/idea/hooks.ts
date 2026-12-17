@@ -18,7 +18,10 @@ export function useMyIdea(roundId: string | undefined) {
   })
 }
 
-/** Send the idea. On success, or when the API says one was already sent, re-read "mine". */
+/** Codes after which "mine" changed on the server: re-read it. */
+const REFRESH_ON = new Set(['already_submitted', 'moderation_rejected', 'no_attempts_left'])
+
+/** Send the idea. On success, or when the API says the user's idea on file changed, re-read "mine". */
 export function useSubmitIdea(roundId: string) {
   const { session } = useAuth()
   const qc = useQueryClient()
@@ -27,7 +30,7 @@ export function useSubmitIdea(roundId: string) {
     mutationFn: (body: string) => api.submitIdea(session!.access_token, roundId, body),
     onSuccess: (saved: Submission) => qc.setQueryData(key, saved),
     onError: (err) => {
-      if (err instanceof ApiError && err.code === 'already_submitted') void qc.invalidateQueries({ queryKey: key })
+      if (err instanceof ApiError && err.code && REFRESH_ON.has(err.code)) void qc.invalidateQueries({ queryKey: key })
     },
   })
 }
