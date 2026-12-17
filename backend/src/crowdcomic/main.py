@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from crowdcomic.ai.router import ModelRouter
 from crowdcomic.api.routes import router
 from crowdcomic.auth import TokenVerifier
 from crowdcomic.db.pool import open_pool
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.pool = None
+    app.state.router = ModelRouter.load()  # fails fast on a bad models.yaml
     app.state.verifier = TokenVerifier(settings.supabase_url) if settings.supabase_url else None
 
     @app.middleware("http")

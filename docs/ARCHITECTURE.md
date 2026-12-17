@@ -399,7 +399,17 @@ select coalesce(sum(coalesce(cost_usd, reserved_usd)),0) from ai_usage
 insert into ai_usage(..., status, reserved_usd) values (..., 'reserved', :estimate) returning id;
 ```
 
-After the call, the row is updated to `settled` with the real cost, or to `released` on failure before billing. Reservations that are stale (older than 15 min) are released by the tick.
+After the call, the row is updated to `settled` with the real cost, or to `released` on failure before billing.
+
+**AI cost guard (V6, #74), as built.** Migration `ai_usage` holds the ledger and four backend-only SQL functions (RLS on, no grants, `execute` revoked from anon/authenticated):
+* `reserve_budget(task, provider, model, estimate, comic_id?, round_id?)` takes the advisory lock, checks `ai_enabled`, then today's spend (UTC day) against `daily_budget_usd`, then the comic's spend against `comics.budget_usd`. It raises `ai_disabled`, `daily_budget_exhausted` or `comic_budget_exhausted` (Python: `BudgetRefused.code`). "Spend" is `coalesce(cost_usd, reserved_usd)` of every row that is not released, so an open reservation always counts at its estimate.
+* `settle_usage(id, cost, tokens…)` and `release_usage(id, error)` close a row. A release only works on an open reservation.
+* **Stale reservations** (open for more than 15 min: the process died mid-call) are closed by the next `reserve_budget` as `settled` at their estimate with `error='stale'`, not released, because the provider may have billed. A late report can still replace the estimate with the real cost. No tick is needed for this.
+* `ai_budget_state()` gives the kill switch, today's spend and limit, and the active comic's spend and budget.
+
+In Python, `crowdcomic.ai` holds the protocols (`TextModel`, `Embedder`, `Moderator`, `ImageModel`, `Usage`, `NotBilled`), the router (`crowdcomic/config/models.yaml`: task → kind/provider/model/max_tokens or size+quality, plus a pricing table; an unpriced model fails at load), the fakes, and the `AI` facade. The facade is the only way to call a model: every method routes the task, reserves the worst case (input bytes/2 tokens + full `max_tokens`, or the per-image price) through `crowdcomic.budget.BudgetGuard`, then calls the adapter. On success it settles the priced usage. On `NotBilled` it releases. On any other error it settles at the full estimate (a timeout may still have been billed). If settling fails, the row goes stale and is counted. In fake mode the ledger records provider `fake`, so fake runs use the real budget logic. Real adapters come with V7. The `gpt-image-2` price is a $0.25/image **ceiling** until S1 (#11) measures it.
+
+`GET /api/config` adds `ai_status`: `paused` (kill switch off), `budget_exhausted` (what is left today, or in the active comic's budget, is below the largest single step, which is one image at today's prices), or `ok`. No limits or spend figures are exposed. The reader shows an amber banner for the first two ("The next page is delayed. Reading still works").
 
 ---
 

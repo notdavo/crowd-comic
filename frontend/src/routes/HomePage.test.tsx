@@ -42,6 +42,32 @@ describe('HomePage', () => {
     expect(await screen.findByText('Up to 280 characters')).toBeInTheDocument()
   })
 
+  it('shows no AI banner while page making works', async () => {
+    mockFetch({
+      '/health': { status: 200, body: { status: 'ok', db: 'ok', ai_mode: 'fake', version: '0.1.0' } },
+      '/api/config': { status: 200, body: { max_idea_chars: 280, ai_status: 'ok' } },
+    })
+    renderPage()
+    expect(await screen.findByText('Up to 280 characters')).toBeInTheDocument()
+    expect(screen.queryByTestId('ai-status-banner')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['paused', 'Page making is paused.'],
+    ['budget_exhausted', "Today's drawing budget is used up."],
+  ])('explains a delayed next page when AI is %s', async (status, title) => {
+    mockFetch({
+      '/health': { status: 200, body: { status: 'ok', db: 'ok', ai_mode: 'fake', version: '0.1.0' } },
+      '/api/config': { status: 200, body: { max_idea_chars: 280, ai_status: status } },
+    })
+    renderPage()
+    const banner = await screen.findByTestId('ai-status-banner')
+    expect(banner).toHaveAttribute('role', 'status')
+    expect(banner).toHaveAttribute('data-status', status)
+    expect(banner).toHaveTextContent(title)
+    expect(banner).toHaveTextContent('Reading still works')
+  })
+
   it('reports a degraded database', async () => {
     mockFetch({
       '/health': { status: 200, body: { status: 'ok', db: 'unavailable', ai_mode: 'fake', version: '0.1.0' } },

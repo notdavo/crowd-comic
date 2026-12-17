@@ -16,6 +16,9 @@ class PublicConfig(BaseModel):
     """Settings the browser may see. Never add secrets or budget internals here."""
 
     max_idea_chars: int = Field(gt=0)
+    # Whether new pages are being made: AI switched off (paused) or not enough budget left for
+    # the next step (budget_exhausted). Reading always works either way.
+    ai_status: Literal["ok", "paused", "budget_exhausted"]
 
 
 class ServerTime(BaseModel):

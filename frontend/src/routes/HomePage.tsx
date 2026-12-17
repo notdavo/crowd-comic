@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
+import { AiStatusBanner } from '../ai/AiStatusBanner'
 import { UserMenu } from '../auth/UserMenu'
 import { ComicReader } from '../comic/ComicReader'
 import { api } from '../lib/api'
@@ -47,6 +48,8 @@ export function HomePage() {
           One idea per person per day. The most suggested idea becomes the next page, drawn by AI.
         </p>
       </header>
+
+      <AiStatusBanner status={config.data?.ai_status} />
 
       <ComicReader slug={params.slug} pageNumber={pageNumber} />
 

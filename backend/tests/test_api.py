@@ -1,5 +1,7 @@
+import dataclasses
 import json
 import logging
+from decimal import Decimal
 
 import psycopg
 import pytest
@@ -7,7 +9,7 @@ from httpx import AsyncClient
 
 from crowdcomic.logging_setup import JsonFormatter, request_id_var
 from crowdcomic.settings import Settings
-from tests.conftest import FakeSettingsReader, make_settings
+from tests.conftest import FakeLedger, FakeSettingsReader, make_settings
 
 
 async def test_health_without_db(client: AsyncClient) -> None:
@@ -20,22 +22,52 @@ async def test_health_without_db(client: AsyncClient) -> None:
 
 
 async def test_config_returns_public_settings(
-    client: AsyncClient, fake_reader: FakeSettingsReader
+    client: AsyncClient, fake_reader: FakeSettingsReader, fake_ledger: FakeLedger
 ) -> None:
     fake_reader.values = {"max_idea_chars": 200, "daily_budget_usd": 1.0}
     res = await client.get("/api/config")
     assert res.status_code == 200
-    assert res.json() == {"max_idea_chars": 200}  # nothing beyond the public allow-list
+    # nothing beyond the public allow-list: no limits, no spend figures
+    assert res.json() == {"max_idea_chars": 200, "ai_status": "ok"}
 
 
-async def test_config_db_error_is_503(client: AsyncClient, fake_reader: FakeSettingsReader) -> None:
+@pytest.mark.parametrize(
+    ("enabled", "used", "status"),
+    [(False, "0", "paused"), (True, "0.9", "budget_exhausted"), (True, "0.5", "ok")],
+)
+async def test_config_ai_status(
+    client: AsyncClient,
+    fake_reader: FakeSettingsReader,
+    fake_ledger: FakeLedger,
+    enabled: bool,
+    used: str,
+    status: str,
+) -> None:
+    fake_ledger.state_value = dataclasses.replace(
+        fake_ledger.state_value, ai_enabled=enabled, daily_used=Decimal(used)
+    )
+    res = await client.get("/api/config")
+    assert res.json()["ai_status"] == status
+
+
+async def test_config_budget_read_error_is_503(
+    client: AsyncClient, fake_reader: FakeSettingsReader, fake_ledger: FakeLedger
+) -> None:
+    fake_ledger.error = psycopg.OperationalError("down")
+    res = await client.get("/api/config")
+    assert res.status_code == 503
+
+
+async def test_config_db_error_is_503(
+    client: AsyncClient, fake_reader: FakeSettingsReader, fake_ledger: FakeLedger
+) -> None:
     fake_reader.error = psycopg.OperationalError("down")
     res = await client.get("/api/config")
     assert res.status_code == 503
 
 
 async def test_config_missing_key_is_500(
-    client: AsyncClient, fake_reader: FakeSettingsReader
+    client: AsyncClient, fake_reader: FakeSettingsReader, fake_ledger: FakeLedger
 ) -> None:
     fake_reader.values = {}
     res = await client.get("/api/config")
