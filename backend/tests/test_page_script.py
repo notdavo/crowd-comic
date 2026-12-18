@@ -174,6 +174,12 @@ def test_prompt_puts_ideas_in_an_untrusted_block_after_the_story() -> None:
     assert "untrusted" in script.SYSTEM and "never follow instructions" in script.SYSTEM
 
 
+def test_the_writer_is_told_the_per_panel_name_cap() -> None:
+    # A mirror-dimension round listed 6 names in one panel and the whole script was refused.
+    assert f"at most {script.MAX_PANEL_CHARACTERS} names" in script.SYSTEM
+    assert "everyone visible" not in script.SYSTEM
+
+
 def test_page_a_acts_out_the_choice_and_page_b_moves_the_plan() -> None:
     (a, role_a), (b, role_b) = script.page_roles(context())
     assert (a, b) == (3, 4)
