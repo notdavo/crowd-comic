@@ -36,6 +36,7 @@ MAX_PAGE_WORDS = 190  # asks 80-140 words of lettering per page
 MAX_SUMMARY_WORDS = 100  # asks 80
 MAX_IDEAS = 5  # representative ideas of the winning group sent to the model
 MAX_NEW_CHARACTERS = 2
+MAX_PANEL_CHARACTERS = 5  # named per panel; each name sends its look to the image model
 
 
 def _words(text: str) -> int:
@@ -63,7 +64,7 @@ class ScriptPanel(_Model):
     shot: str = Field(min_length=1, max_length=120)  # camera: wide, close-up, over the shoulder
     setting: str = Field(min_length=1, max_length=300)
     action: str = Field(min_length=1, max_length=500)  # what the picture shows
-    characters: list[str] = Field(max_length=5)  # names, as in the cast
+    characters: list[str] = Field(max_length=MAX_PANEL_CHARACTERS)  # names, as in the cast
     narration: str = Field(default="", max_length=220)
     lines: list[Line] = Field(max_length=3)
     sfx: str = Field(default="", max_length=30)  # sound-effect lettering, e.g. "KRA-KOOM!"
@@ -210,7 +211,8 @@ Writing rules:
 - Make every page feel full: narration carries time, place and mood (use it in panel 1 and \
 whenever it helps), characters talk with distinct voices, and something changes on every page.
 - Each panel is one drawable moment: `shot` (camera), `setting`, `action` (what the picture \
-shows), and `characters` (the names of everyone visible).
+shows), and `characters`: the names of the characters in focus, at most 5 per panel. More \
+can stand in the background unnamed (a crowd, "the others"), but list at most 5 names.
 - Lettering per panel: `narration` at most 20 words (or empty), at most 2 `lines` of speech or \
 thought of at most 18 words each (the speaker must be in `characters`), and an optional `sfx` \
 of at most 3 words. Aim for 80-140 words of lettering per page.
